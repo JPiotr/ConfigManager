@@ -88,7 +88,7 @@ jobs:
           strip dist/* || true
 
       - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: binaries-linux-${{ matrix.arch }}
           path: dist/*
@@ -132,7 +132,7 @@ jobs:
           Copy-Item target\release\cmctl.exe     dist\cmctl-windows-x86_64.exe
 
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: binaries-windows-x86_64
           path: dist/*
@@ -225,8 +225,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download all binary artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v6
         with:
+          pattern: binaries-*
           path: release-files
           merge-multiple: true
 

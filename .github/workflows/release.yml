@@ -39,7 +39,7 @@ jobs:
             target: aarch64-unknown-linux-musl
             runner: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Install musl toolchain
         run: |
@@ -101,7 +101,7 @@ jobs:
     name: Build Windows (x86_64)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -116,9 +116,9 @@ jobs:
         shell: pwsh
         run: |
           $version = "${{ github.ref_name }}".TrimStart('v')
-          $content = Get-Content -Raw Cargo.toml
+          $content = [System.IO.File]::ReadAllText("Cargo.toml")
           $updated = [regex]::Replace($content, '(?m)^version\s*=\s*"[^"]+"', "version = `"$version`"", 1)
-          Set-Content -NoNewline Cargo.toml $updated
+          [System.IO.File]::WriteAllText("Cargo.toml", $updated)
           cargo metadata --format-version 1 --no-deps | Out-Null
 
       - name: Build cm-server.exe and cmctl.exe
@@ -145,7 +145,7 @@ jobs:
     name: Build & Push Docker Image (GHCR)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Sync workspace version from tag
         if: startsWith(github.ref, 'refs/tags/v')

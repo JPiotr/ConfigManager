@@ -56,6 +56,20 @@ jobs:
         with:
           key: linux-${{ matrix.arch }}
 
+      - name: Sync workspace version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          python3 -c "
+          import pathlib, re
+          p = pathlib.Path('Cargo.toml')
+          text = p.read_text()
+          new_text, n = re.subn(r'(?m)^version\s*=\s*\"[^\"]+\"', f'version = \"${VERSION}\"', text, count=1)
+          assert n == 1, 'workspace version line not found in Cargo.toml'
+          p.write_text(new_text)
+          "
+          cargo metadata --format-version 1 --no-deps > /dev/null
+
       - name: Build static cm-agent, cm-server, and cmctl
         env:
           CC_x86_64_unknown_linux_musl: musl-gcc
@@ -97,6 +111,16 @@ jobs:
         with:
           key: windows-x86_64
 
+      - name: Sync workspace version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          $content = Get-Content -Raw Cargo.toml
+          $updated = [regex]::Replace($content, '(?m)^version\s*=\s*"[^"]+"', "version = `"$version`"", 1)
+          Set-Content -NoNewline Cargo.toml $updated
+          cargo metadata --format-version 1 --no-deps | Out-Null
+
       - name: Build cm-server.exe and cmctl.exe
         run: cargo build --release --locked -p cm-server -p cm-cli
 
@@ -122,6 +146,34 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Sync workspace version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          python3 -c "
+          import pathlib, re
+          p = pathlib.Path('Cargo.toml')
+          text = p.read_text()
+          new_text, n = re.subn(r'(?m)^version\s*=\s*\"[^\"]+\"', f'version = \"${VERSION}\"', text, count=1)
+          assert n == 1, 'workspace version line not found in Cargo.toml'
+          p.write_text(new_text)
+          "
+          # Update local workspace package versions in Cargo.lock so Dockerfile --locked succeeds
+          python3 -c "
+          import pathlib, re
+          p = pathlib.Path('Cargo.lock')
+          text = p.read_text()
+          pkgs = ['cm-proto', 'cm-core', 'cm-pki', 'cm-server', 'cm-agent', 'cm-cli']
+          for name in pkgs:
+              text = re.sub(
+                  rf'(name = \"{name}\"\nversion = \")[^\"]+(\")',
+                  rf'\g<1>${VERSION}\g<2>',
+                  text,
+                  count=1,
+              )
+          p.write_text(text)
+          "
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

@@ -1,0 +1,23 @@
+[package]
+name = "cm-pki"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rcgen = { workspace = true }
+x509-parser = { workspace = true }
+rustls = { workspace = true }
+rustls-pemfile = { workspace = true }
+time = { workspace = true }
+hex = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+chacha20poly1305 = { workspace = true }
+rand = { workspace = true }
+base64 = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true }
+tokio-rustls = { workspace = true }

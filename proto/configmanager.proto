@@ -1,0 +1,629 @@
+syntax = "proto3";
+
+package configmanager.v1;
+
+// ============================================================================
+// 1. EnrollmentService (Server-auth TLS 1.3 + One-Time Bootstrap Token)
+// ============================================================================
+
+service EnrollmentService {
+  rpc Enroll(EnrollRequest) returns (EnrollResponse);
+}
+
+message EnrollRequest {
+  string node_id = 1;
+  string bootstrap_token = 2;
+  string csr_pem = 3;
+  string hostname = 4;
+  string arch = 5;
+}
+
+message EnrollResponse {
+  string cert_pem = 1;
+  string ca_chain_pem = 2;
+  int64 expires_at_unix = 3;
+}
+
+// ============================================================================
+// 2. AgentService (mTLS 1.3 bidirectional control stream)
+// ============================================================================
+
+service AgentService {
+  rpc Connect(stream AgentMessage) returns (stream ServerCommand);
+}
+
+message AgentMessage {
+  string node_id = 1;
+  int64 timestamp_unix = 2;
+  oneof payload {
+    Heartbeat heartbeat = 10;
+    InventoryReport inventory_report = 11;
+    CommandResult command_result = 12;
+    RenewCertRequest renew_cert_request = 13;
+  }
+}
+
+message Heartbeat {
+  string agent_version = 1;
+  uint64 uptime_secs = 2;
+  double load_avg_1m = 3;
+  string binary_sha256 = 4;
+  string arch = 5;
+  double cpu_usage_percent = 6;
+  uint64 memory_used_bytes = 7;
+  uint64 memory_total_bytes = 8;
+  uint64 disk_used_bytes = 9;
+  uint64 disk_total_bytes = 10;
+  repeated string available_package_managers = 11;
+}
+
+message InventoryReport {
+  string request_id = 1;
+  string snapshot_json = 2;
+  int64 collected_at_unix = 3;
+}
+
+message CommandResult {
+  string command_id = 1;
+  bool success = 2;
+  string status = 3;
+  string report_json = 4;
+  string error_message = 5;
+}
+
+message RenewCertRequest {
+  string csr_pem = 1;
+}
+
+message ServerCommand {
+  string command_id = 1;
+  int64 timestamp_unix = 2;
+  oneof payload {
+    RequestInventory request_inventory = 10;
+    ApplyManifestCommand apply_manifest = 11;
+    DiffManifestCommand diff_manifest = 12;
+    RenewCertResponse renew_cert_response = 13;
+    Ping ping = 14;
+    UpgradeAgentCommand upgrade_agent = 15;
+    FetchLogsCommand fetch_logs = 16;
+    ContainerActionCommand container_action = 17;
+    PackageOperationCommand package_op = 18;
+    FirewallCommand firewall_op = 19;
+  }
+}
+
+message RequestInventory {
+  bool include_packages = 1;
+  bool include_ports = 2;
+}
+
+message ApplyManifestCommand {
+  string manifest_yaml = 1;
+  map<string, string> template_files = 2;
+  map<string, string> variables = 3;
+  bool dry_run = 4;
+}
+
+message DiffManifestCommand {
+  string manifest_yaml = 1;
+  map<string, string> template_files = 2;
+  map<string, string> variables = 3;
+}
+
+message RenewCertResponse {
+  string cert_pem = 1;
+  string ca_chain_pem = 2;
+  int64 expires_at_unix = 3;
+}
+
+message Ping {
+  string nonce = 1;
+}
+
+message UpgradeAgentCommand {
+  string target_version = 1;
+  string expected_sha256 = 2;
+  bytes binary_data = 3;
+}
+
+message FetchLogsCommand {
+  // "systemd", "docker", or "compose"
+  string source_type = 1;
+  string target = 2;
+  uint32 tail_lines = 3;
+  string working_dir = 4;
+}
+
+message ContainerActionCommand {
+  // "docker" or "compose"
+  string target_type = 1;
+  string target = 2;
+  // "start", "stop", "restart", "up", "down"
+  string action = 3;
+  string working_dir = 4;
+}
+
+message PackageOperationCommand {
+  // "search", "install", "remove", "upgrade_all", "update_cache"
+  string operation = 1;
+  // "auto", "apt", "dnf", "pacman"
+  string package_manager = 2;
+  // package name or search query (unused for upgrade_all / update_cache)
+  string query = 3;
+}
+
+message FirewallCommand {
+  // "status", "enable", "disable", "add_rule", "delete_rule", "reload"
+  string operation = 1;
+  // "auto", "ufw", "firewalld", "iptables"
+  string backend = 2;
+  string port = 3;
+  string protocol = 4;
+  string action = 5;
+  string from_ip = 6;
+  string comment = 7;
+  string rule_id = 8;
+}
+
+// ============================================================================
+// 3. AdminService (mTLS 1.3 for cmctl CLI & Control Plane management)
+// ============================================================================
+
+service AdminService {
+  rpc ListNodes(ListNodesRequest) returns (ListNodesResponse);
+  rpc GetNode(GetNodeRequest) returns (GetNodeResponse);
+  rpc BootstrapNode(BootstrapNodeRequest) returns (BootstrapNodeResponse);
+  rpc RevokeNode(RevokeNodeRequest) returns (RevokeNodeResponse);
+  rpc GetInventory(GetInventoryRequest) returns (GetInventoryResponse);
+  rpc DiffManifest(AdminDiffManifestRequest) returns (AdminDiffManifestResponse);
+  rpc ApplyManifest(AdminApplyManifestRequest) returns (AdminApplyManifestResponse);
+  rpc ListAuditLogs(ListAuditLogsRequest) returns (ListAuditLogsResponse);
+
+  // Encrypted Secrets (values are encrypted at rest; never returned in listings)
+  rpc SetSecret(SetSecretRequest) returns (SetSecretResponse);
+  rpc ListSecrets(ListSecretsRequest) returns (ListSecretsResponse);
+  rpc DeleteSecret(DeleteSecretRequest) returns (DeleteSecretResponse);
+
+  // Per-Node Variables
+  rpc SetNodeVariable(SetNodeVariableRequest) returns (SetNodeVariableResponse);
+  rpc ListNodeVariables(ListNodeVariablesRequest) returns (ListNodeVariablesResponse);
+  rpc DeleteNodeVariable(DeleteNodeVariableRequest) returns (DeleteNodeVariableResponse);
+
+  // Managed Manifests & Continuous Drift Detection / Auto-Reconciliation
+  rpc PutManagedManifest(PutManagedManifestRequest) returns (PutManagedManifestResponse);
+  rpc ListManagedManifests(ListManagedManifestsRequest) returns (ListManagedManifestsResponse);
+  rpc DeleteManagedManifest(DeleteManagedManifestRequest) returns (DeleteManagedManifestResponse);
+  rpc TeardownManagedManifest(TeardownManagedManifestRequest) returns (TeardownManagedManifestResponse);
+  rpc ListDriftEvents(ListDriftEventsRequest) returns (ListDriftEventsResponse);
+  rpc TriggerDriftCheck(TriggerDriftCheckRequest) returns (TriggerDriftCheckResponse);
+
+  // OTA Agent Self-Update
+  rpc UpgradeNode(UpgradeNodeRequest) returns (UpgradeNodeResponse);
+
+  // Live Logs & Container/Compose Quick Actions
+  rpc FetchLogs(FetchLogsRequest) returns (FetchLogsResponse);
+  rpc ContainerAction(ContainerActionRequest) returns (ContainerActionResponse);
+
+  // Repository Package Search, Manager Selection & System Updates
+  rpc PackageOperation(PackageOperationRequest) returns (PackageOperationResponse);
+
+  // Firewall Management (ufw / firewalld / iptables)
+  rpc FirewallOperation(FirewallOperationRequest) returns (FirewallOperationResponse);
+}
+
+message NodeInfo {
+  string node_id = 1;
+  string hostname = 2;
+  string arch = 3;
+  repeated string tags = 4;
+  string status = 5;
+  string cert_serial = 6;
+  int64 cert_expires_at_unix = 7;
+  int64 last_seen_unix = 8;
+  int64 created_at_unix = 9;
+  string agent_version = 10;
+  string address = 11;
+  double load_avg_1m = 12;
+  double cpu_usage_percent = 13;
+  uint64 memory_used_bytes = 14;
+  uint64 memory_total_bytes = 15;
+  uint64 disk_used_bytes = 16;
+  uint64 disk_total_bytes = 17;
+  repeated string available_package_managers = 18;
+}
+
+message ListNodesRequest {
+  repeated string filter_tags = 1;
+}
+
+message ListNodesResponse {
+  repeated NodeInfo nodes = 1;
+}
+
+message GetNodeRequest {
+  string node_id = 1;
+}
+
+message GetNodeResponse {
+  NodeInfo node = 1;
+}
+
+message BootstrapNodeRequest {
+  string host = 1;
+  uint32 port = 2;
+  string username = 3;
+  string ssh_private_key_pem = 4;
+  repeated string tags = 5;
+  string node_id = 6;
+  string server_address = 7;
+}
+
+message BootstrapNodeResponse {
+  string node_id = 1;
+  string detected_arch = 2;
+  bool success = 3;
+  string message = 4;
+}
+
+message RevokeNodeRequest {
+  string node_id = 1;
+  string reason = 2;
+}
+
+message RevokeNodeResponse {
+  bool success = 1;
+  string revoked_serial = 2;
+  string message = 3;
+}
+
+message GetInventoryRequest {
+  string node_id = 1;
+  bool refresh = 2;
+}
+
+message GetInventoryResponse {
+  string node_id = 1;
+  string snapshot_json = 2;
+  int64 collected_at_unix = 3;
+}
+
+message AdminDiffManifestRequest {
+  string manifest_yaml = 1;
+  map<string, string> template_files = 2;
+  map<string, string> variables = 3;
+  repeated string target_node_ids = 4;
+}
+
+message NodeDiffResult {
+  string node_id = 1;
+  bool success = 2;
+  string diff_report_json = 3;
+  string error_message = 4;
+}
+
+message AdminDiffManifestResponse {
+  repeated NodeDiffResult results = 1;
+}
+
+message AdminApplyManifestRequest {
+  string manifest_yaml = 1;
+  map<string, string> template_files = 2;
+  map<string, string> variables = 3;
+  repeated string target_node_ids = 4;
+  bool dry_run = 5;
+}
+
+message NodeApplyResult {
+  string node_id = 1;
+  bool success = 2;
+  string apply_report_json = 3;
+  string error_message = 4;
+}
+
+message AdminApplyManifestResponse {
+  repeated NodeApplyResult results = 1;
+}
+
+message ListAuditLogsRequest {
+  string node_id = 1;
+  uint32 limit = 2;
+}
+
+message AuditLogEntry {
+  string id = 1;
+  int64 timestamp_unix = 2;
+  string actor = 3;
+  string action = 4;
+  string target_node_id = 5;
+  string status = 6;
+  string details_json = 7;
+}
+
+message ListAuditLogsResponse {
+  repeated AuditLogEntry entries = 1;
+}
+
+// --- Encrypted Secrets ---
+
+message SetSecretRequest {
+  string name = 1;
+  string value = 2;
+  // Empty string means a global secret; non-empty scopes the secret to a specific node.
+  string node_id = 3;
+}
+
+message SetSecretResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message ListSecretsRequest {
+  // Optional filter; empty returns all secrets.
+  string node_id = 1;
+}
+
+message SecretMetadata {
+  string name = 1;
+  string node_id = 2;
+  int64 updated_at_unix = 3;
+}
+
+message ListSecretsResponse {
+  repeated SecretMetadata secrets = 1;
+}
+
+message DeleteSecretRequest {
+  string name = 1;
+  string node_id = 2;
+}
+
+message DeleteSecretResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+// --- Per-Node Variables ---
+
+message SetNodeVariableRequest {
+  string node_id = 1;
+  string key = 2;
+  string value = 3;
+}
+
+message SetNodeVariableResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message ListNodeVariablesRequest {
+  // Optional filter; empty returns variables for all nodes.
+  string node_id = 1;
+}
+
+message NodeVariableEntry {
+  string node_id = 1;
+  string key = 2;
+  string value = 3;
+  int64 updated_at_unix = 4;
+}
+
+message ListNodeVariablesResponse {
+  repeated NodeVariableEntry variables = 1;
+}
+
+message DeleteNodeVariableRequest {
+  string node_id = 1;
+  string key = 2;
+}
+
+message DeleteNodeVariableResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+// --- Managed Manifests & Drift Detection ---
+
+message PutManagedManifestRequest {
+  string manifest_yaml = 1;
+  map<string, string> template_files = 2;
+  // "alert" or "auto_reconcile"
+  string drift_policy = 3;
+  uint64 check_interval_secs = 4;
+  bool enabled = 5;
+}
+
+message PutManagedManifestResponse {
+  string name = 1;
+  bool success = 2;
+  string message = 3;
+}
+
+message ListManagedManifestsRequest {}
+
+message ManagedManifestSummary {
+  string name = 1;
+  string drift_policy = 2;
+  uint64 check_interval_secs = 3;
+  bool enabled = 4;
+  int64 updated_at_unix = 5;
+  string manifest_yaml = 6;
+}
+
+message ListManagedManifestsResponse {
+  repeated ManagedManifestSummary manifests = 1;
+}
+
+message DeleteManagedManifestRequest {
+  string name = 1;
+}
+
+message DeleteManagedManifestResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message TeardownManagedManifestRequest {
+  string name = 1;
+  // Optional target node IDs; empty means all online nodes matching manifest targets.
+  repeated string target_node_ids = 2;
+  // If true, also uninstall packages declared in the manifest (default false for safety).
+  bool remove_packages = 3;
+  // If true, delete the managed manifest from the Control Plane after teardown.
+  bool delete_after = 4;
+}
+
+message TeardownManagedManifestResponse {
+  string name = 1;
+  bool manifest_deleted = 2;
+  repeated NodeApplyResult results = 3;
+}
+
+message ListDriftEventsRequest {
+  string node_id = 1;
+  uint32 limit = 2;
+}
+
+message DriftEventEntry {
+  string id = 1;
+  int64 timestamp_unix = 2;
+  string node_id = 3;
+  string manifest_name = 4;
+  string status = 5;
+  uint32 changes_count = 6;
+  string details_json = 7;
+  bool auto_reconciled = 8;
+}
+
+message ListDriftEventsResponse {
+  repeated DriftEventEntry events = 1;
+}
+
+message TriggerDriftCheckRequest {
+  // Optional node_id; empty triggers drift checks across all eligible nodes.
+  string node_id = 1;
+}
+
+message TriggerDriftCheckResponse {
+  repeated DriftEventEntry events = 1;
+}
+
+// --- OTA Agent Self-Update ---
+
+message UpgradeNodeRequest {
+  // Optional node_id; empty upgrades all connected outdated nodes.
+  string node_id = 1;
+}
+
+message NodeUpgradeResult {
+  string node_id = 1;
+  bool upgraded = 2;
+  bool up_to_date = 3;
+  string target_sha256 = 4;
+  string message = 5;
+}
+
+message UpgradeNodeResponse {
+  repeated NodeUpgradeResult results = 1;
+}
+
+// --- Live Logs & Container/Compose Quick Actions ---
+
+message FetchLogsRequest {
+  string node_id = 1;
+  // "systemd", "docker", or "compose"
+  string source_type = 2;
+  string target = 3;
+  uint32 tail_lines = 4;
+  string working_dir = 5;
+}
+
+message FetchLogsResponse {
+  string node_id = 1;
+  string source_type = 2;
+  string target = 3;
+  string logs = 4;
+  bool success = 5;
+  string error_message = 6;
+}
+
+message ContainerActionRequest {
+  string node_id = 1;
+  // "docker" or "compose"
+  string target_type = 2;
+  string target = 3;
+  // "start", "stop", "restart", "up", "down"
+  string action = 4;
+  string working_dir = 5;
+}
+
+message ContainerActionResponse {
+  string node_id = 1;
+  bool success = 2;
+  string output = 3;
+  string error_message = 4;
+}
+
+// --- Repository Package Search, Manager Selection & System Updates ---
+
+message PackageOperationRequest {
+  string node_id = 1;
+  // "search", "install", "remove", "upgrade_all", "update_cache"
+  string operation = 2;
+  // "auto", "apt", "dnf", "pacman"
+  string package_manager = 3;
+  string query = 4;
+}
+
+message PackageSearchResult {
+  string name = 1;
+  string version = 2;
+  string description = 3;
+  string manager = 4;
+}
+
+message PackageOperationResponse {
+  string node_id = 1;
+  bool success = 2;
+  string package_manager_used = 3;
+  string output = 4;
+  repeated PackageSearchResult results = 5;
+  string error_message = 6;
+}
+
+// --- Firewall Management ---
+
+message FirewallOperationRequest {
+  string node_id = 1;
+  // "status", "enable", "disable", "add_rule", "delete_rule", "reload"
+  string operation = 2;
+  // "auto", "ufw", "firewalld", "iptables"
+  string backend = 3;
+  string port = 4;
+  string protocol = 5;
+  string action = 6;
+  string from_ip = 7;
+  string comment = 8;
+  string rule_id = 9;
+}
+
+message FirewallRuleEntry {
+  string id = 1;
+  string action = 2;
+  string direction = 3;
+  string port = 4;
+  string protocol = 5;
+  string from_ip = 6;
+  string raw = 7;
+  string comment = 8;
+}
+
+message FirewallOperationResponse {
+  string node_id = 1;
+  bool success = 2;
+  string backend = 3;
+  bool enabled = 4;
+  string default_policy = 5;
+  repeated FirewallRuleEntry rules = 6;
+  string output = 7;
+  string error_message = 8;
+}

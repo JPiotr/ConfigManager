@@ -1,0 +1,24 @@
+services:
+  cm-server:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.server
+    container_name: cm-server
+    restart: unless-stopped
+    ports:
+      - "8080:8080" # HTTP Web UI & REST API
+      - "8443:8443" # mTLS 1.3: AgentService & AdminService
+      - "8444:8444" # TLS 1.3: EnrollmentService (one-time bootstrap token)
+    environment:
+      RUST_LOG: "info"
+      CM_DATA_DIR: "/data"
+      CM_AGENT_BINS_DIR: "/agent-bins"
+      CM_MTLS_ADDR: "0.0.0.0:8443"
+      CM_ENROLL_ADDR: "0.0.0.0:8444"
+      CM_HTTP_ADDR: "0.0.0.0:8080"
+    volumes:
+      - cm-data:/data
+      - ./agent-bins:/agent-bins:ro
+
+volumes:
+  cm-data:

@@ -1,0 +1,46 @@
+# syntax=docker/dockerfile:1
+
+FROM rust:bookworm AS builder
+
+WORKDIR /src
+
+# Install build dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy workspace manifests and source
+COPY Cargo.toml Cargo.lock ./
+COPY proto ./proto
+COPY crates ./crates
+
+# Build release binaries for control plane server and admin CLI
+RUN cargo build --release --locked -p cm-server -p cm-cli
+
+FROM debian:bookworm-slim AS runtime
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 cmserver \
+    && useradd --system --uid 10001 --gid cmserver --home-dir /data --shell /usr/sbin/nologin cmserver \
+    && mkdir -p /data /agent-bins \
+    && chown -R cmserver:cmserver /data /agent-bins
+
+COPY --from=builder /src/target/release/cm-server /usr/local/bin/cm-server
+COPY --from=builder /src/target/release/cmctl /usr/local/bin/cmctl
+
+USER cmserver
+WORKDIR /data
+
+ENV RUST_LOG=info \
+    CM_DATA_DIR=/data \
+    CM_AGENT_BINS_DIR=/agent-bins \
+    CM_MTLS_ADDR=0.0.0.0:8443 \
+    CM_ENROLL_ADDR=0.0.0.0:8444 \
+    CM_HTTP_ADDR=0.0.0.0:8080
+
+EXPOSE 8080 8443 8444
+VOLUME ["/data", "/agent-bins"]
+
+ENTRYPOINT ["/usr/local/bin/cm-server"]

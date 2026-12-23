@@ -1,0 +1,3074 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ConfigManager Control Plane</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --bg-card: #161b22;
+    --bg-input: #0b0f14;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #58a6ff;
+    --accent-hover: #79c0ff;
+    --green: #3fb950;
+    --yellow: #d29922;
+    --red: #f85149;
+    --purple: #bc8cff;
+    --radius: 8px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 14px 24px;
+    background: var(--bg-card);
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--green);
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  .health-pill {
+    font-size: 12px;
+    color: var(--muted);
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    padding: 4px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0 24px;
+    background: var(--bg-card);
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+  }
+  nav button {
+    background: transparent;
+    color: var(--muted);
+    border: none;
+    border-bottom: 2px solid transparent;
+    padding: 11px 16px;
+    font-size: 14px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  nav button:hover { color: var(--text); }
+  nav button.active {
+    color: var(--text);
+    border-bottom-color: var(--accent);
+    font-weight: 600;
+  }
+  /* Live Action Progress Bar */
+  .progress-bar-container {
+    position: sticky;
+    top: 0;
+    z-index: 800;
+    display: none;
+    background: #111927;
+    border-bottom: 1px solid rgba(88, 166, 255, 0.45);
+    padding: 8px 24px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  }
+  .progress-bar-container.active { display: block; }
+  .progress-bar-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    margin-bottom: 6px;
+  }
+  .progress-bar-label {
+    color: var(--accent-hover);
+    font-weight: 600;
+    font-family: var(--mono);
+  }
+  .progress-bar-timer {
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+  .progress-track {
+    width: 100%;
+    height: 6px;
+    background: rgba(88, 166, 255, 0.14);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .progress-fill-striped {
+    width: 100%;
+    height: 100%;
+    background-image: linear-gradient(
+      45deg,
+      rgba(88, 166, 255, 0.95) 25%,
+      rgba(121, 192, 255, 0.35) 25%,
+      rgba(121, 192, 255, 0.35) 50%,
+      rgba(88, 166, 255, 0.95) 50%,
+      rgba(88, 166, 255, 0.95) 75%,
+      rgba(121, 192, 255, 0.35) 75%,
+      rgba(121, 192, 255, 0.35)
+    );
+    background-size: 28px 28px;
+    animation: cm-progress-stripes 0.85s linear infinite;
+  }
+  @keyframes cm-progress-stripes {
+    from { background-position: 0 0; }
+    to { background-position: 28px 0; }
+  }
+  main {
+    max-width: 1420px;
+    margin: 0 auto;
+    padding: 20px 24px 48px;
+  }
+  .tab { display: none; }
+  .tab.active { display: block; }
+  .toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+  }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .metric-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .metric-card {
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+  }
+  .metric-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .metric-val {
+    font-size: 18px;
+    font-weight: 600;
+    font-family: var(--mono);
+    margin-bottom: 6px;
+  }
+  .metric-sub {
+    font-size: 11px;
+    color: var(--muted);
+    font-family: var(--mono);
+    margin-top: 6px;
+  }
+  .res-bar {
+    width: 100%;
+    height: 7px;
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .res-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.25s ease;
+  }
+  .fill-green { background: var(--green); }
+  .fill-yellow { background: var(--yellow); }
+  .fill-red { background: var(--red); }
+  .mini-metric { min-width: 92px; }
+  .mini-metric-text {
+    font-family: var(--mono);
+    font-size: 11px;
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 3px;
+    white-space: nowrap;
+  }
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  .card h2, .card h3 {
+    margin: 0 0 12px 0;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  th, td {
+    text-align: left;
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; }
+  tr:hover td { background: rgba(88, 166, 255, 0.04); }
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .badge-green { background: rgba(63,185,80,0.15); color: var(--green); border-color: rgba(63,185,80,0.35); }
+  .badge-yellow { background: rgba(210,153,34,0.15); color: var(--yellow); border-color: rgba(210,153,34,0.35); }
+  .badge-red { background: rgba(248,81,73,0.15); color: var(--red); border-color: rgba(248,81,73,0.35); }
+  .badge-blue { background: rgba(88,166,255,0.15); color: var(--accent); border-color: rgba(88,166,255,0.35); }
+  .badge-purple { background: rgba(188,140,255,0.15); color: var(--purple); border-color: rgba(188,140,255,0.35); }
+  .tag {
+    display: inline-block;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    margin: 1px 3px 1px 0;
+    font-family: var(--mono);
+  }
+  button.btn {
+    background: var(--bg-input);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  button.btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  button.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  button.btn-primary {
+    background: #1f6feb;
+    border-color: #388bfd;
+    color: #fff;
+  }
+  button.btn-primary:hover:not(:disabled) { background: #388bfd; color: #fff; }
+  button.btn-warning {
+    background: rgba(210,153,34,0.16);
+    border-color: rgba(210,153,34,0.45);
+    color: var(--yellow);
+  }
+  button.btn-warning:hover:not(:disabled) { background: rgba(210,153,34,0.3); color: #fff; }
+  button.btn-danger {
+    background: rgba(248,81,73,0.15);
+    border-color: rgba(248,81,73,0.45);
+    color: var(--red);
+  }
+  button.btn-danger:hover:not(:disabled) { background: rgba(248,81,73,0.28); color: #fff; }
+  button.btn-sm { padding: 3px 8px; font-size: 12px; }
+  input, select, textarea {
+    background: var(--bg-input);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 13px;
+    font-family: inherit;
+    max-width: 100%;
+  }
+  textarea { font-family: var(--mono); width: 100%; min-height: 150px; resize: vertical; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .field { margin-bottom: 10px; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  pre {
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 12px;
+    margin: 8px 0 0 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--accent);
+    color: var(--text);
+    padding: 10px 16px;
+    border-radius: var(--radius);
+    font-size: 13px;
+    display: none;
+    z-index: 1000;
+    max-width: min(420px, 92vw);
+  }
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.65);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 900;
+    padding: 12px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    width: 520px;
+    max-width: 95vw;
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+  .modal.logs-modal {
+    width: 960px;
+    max-width: 95vw;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .logs-terminal {
+    background: #05080d;
+    color: #c9d1d9;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 14px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.45;
+    height: 60vh;
+    overflow: auto;
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .pkg-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin-bottom: 12px;
+  }
+  .pkg-output-panel {
+    display: none;
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    background: #05080d;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .pkg-output-panel.open { display: block; }
+  .pkg-output-pre {
+    max-height: 260px;
+    overflow: auto;
+    margin: 6px 0 0 0;
+    border: none;
+    background: transparent;
+    padding: 0;
+  }
+  .section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .section-header h3 { margin: 0; }
+  .actions-cell {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .inv-banner {
+    padding: 10px 14px;
+    border-radius: 6px;
+    font-size: 13px;
+    margin-bottom: 14px;
+    border: 1px solid var(--border);
+    background: var(--bg-input);
+    display: none;
+  }
+  .inv-banner.ok {
+    display: block;
+    border-color: rgba(63,185,80,0.5);
+    background: rgba(63,185,80,0.12);
+    color: var(--green);
+  }
+  .inv-banner.err {
+    display: block;
+    border-color: rgba(248,81,73,0.5);
+    background: rgba(248,81,73,0.12);
+    color: var(--red);
+  }
+  .inv-banner.info {
+    display: block;
+    border-color: rgba(88,166,255,0.5);
+    background: rgba(88,166,255,0.12);
+    color: var(--accent);
+  }
+  .audit-details summary {
+    cursor: pointer;
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 12px;
+    max-width: 340px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .audit-details pre {
+    max-width: 520px;
+    max-height: 220px;
+    overflow: auto;
+  }
+  .empty { color: var(--muted); font-size: 13px; padding: 12px 0; }
+  .fw-status-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .fw-status-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .fw-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+    align-items: end;
+  }
+  .presets-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+  }
+  .preset-card {
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .preset-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .preset-desc {
+    font-size: 12px;
+    color: var(--muted);
+    margin: 0;
+  }
+  .config-output-panel {
+    display: none;
+    margin-top: 12px;
+    padding: 10px 12px;
+    background: #05080d;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .config-output-panel.open { display: block; }
+  .warning-callout {
+    padding: 10px 12px;
+    border-radius: 6px;
+    border: 1px solid rgba(248,81,73,0.45);
+    background: rgba(248,81,73,0.1);
+    color: var(--text);
+    font-size: 13px;
+    margin-bottom: 14px;
+    line-height: 1.5;
+  }
+  .checkbox-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    margin-bottom: 10px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .checkbox-row input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .modal.help-modal {
+    width: 820px;
+    max-width: 95vw;
+    max-height: 88vh;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .help-body {
+    overflow-y: auto;
+    padding-right: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .help-section {
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 14px;
+  }
+  .help-section h3 {
+    margin: 0 0 8px 0;
+    font-size: 14px;
+    color: var(--accent);
+  }
+  .help-section p, .help-section li {
+    font-size: 13px;
+    color: var(--text);
+    line-height: 1.55;
+    margin: 4px 0;
+  }
+  .help-section ul {
+    margin: 6px 0 0 18px;
+    padding: 0;
+  }
+  .help-code {
+    background: #05080d;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.45;
+    overflow-x: auto;
+    margin: 8px 0 0 0;
+    color: #c9d1d9;
+  }
+
+  /* Responsive breakpoints */
+  @media (max-width: 900px) {
+    header { padding: 12px 16px; }
+    nav { padding: 0 12px; }
+    nav button { padding: 9px 12px; font-size: 13px; }
+    main { padding: 16px 14px 40px; }
+    .progress-bar-container { padding: 8px 16px; }
+    .grid-2 { grid-template-columns: 1fr; }
+    .metric-cards { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+    .toolbar { align-items: stretch; }
+  }
+  @media (max-width: 600px) {
+    header h1 { font-size: 16px; }
+    main { padding: 12px 10px 32px; }
+    .card { padding: 12px; }
+    .row { gap: 8px; }
+    .toolbar .row { width: 100%; }
+    .toolbar input, .toolbar select { flex: 1 1 140px; }
+    .modal { padding: 14px; max-width: 95vw; max-height: 90vh; }
+    th, td { padding: 7px 8px; font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="dot" id="health-dot"></span> ConfigManager Control Plane</h1>
+  <div class="row" style="gap:10px">
+    <div class="health-pill" id="health-pill">Checking health...</div>
+    <button class="btn btn-sm btn-primary" onclick="openHelpModal()" title="Open Help &amp; Configuration Guide">? Help</button>
+    <button class="btn btn-sm" id="logout-btn" onclick="logoutWebUi()" title="Sign out of Web UI">Logout</button>
+  </div>
+</header>
+
+<nav id="nav-tabs">
+  <button class="active" data-tab="nodes">Nodes</button>
+  <button data-tab="inventory">Inventory</button>
+  <button data-tab="firewall">Firewall</button>
+  <button data-tab="drift">Configs &amp; Policies</button>
+  <button data-tab="deploy">Deploy (Diff / Apply)</button>
+  <button data-tab="secrets">Secrets &amp; Variables</button>
+  <button data-tab="audit">Audit Log</button>
+</nav>
+
+<!-- LIVE ACTION PROGRESS BAR -->
+<div id="action-progress-bar" class="progress-bar-container" role="status" aria-live="polite">
+  <div class="progress-bar-meta">
+    <span id="action-progress-label" class="progress-bar-label">Running...</span>
+    <span id="action-progress-timer" class="progress-bar-timer">0.0s</span>
+  </div>
+  <div class="progress-track">
+    <div class="progress-fill-striped"></div>
+  </div>
+</div>
+
+<main>
+  <!-- NODES TAB -->
+  <section id="tab-nodes" class="tab active">
+    <div class="toolbar">
+      <div class="row">
+        <button class="btn btn-primary" onclick="openBootstrapModal()">+ Bootstrap Node</button>
+        <button class="btn" onclick="loadNodes()">Refresh</button>
+      </div>
+      <div class="row">
+        <input id="nodes-tag-filter" placeholder="Filter by tag (e.g. role:web)" />
+        <button class="btn" onclick="loadNodes()">Filter</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Node ID</th>
+              <th>Hostname</th>
+              <th>IP Address</th>
+              <th>Agent Version</th>
+              <th>Arch</th>
+              <th>Status</th>
+              <th>CPU / Load</th>
+              <th>RAM</th>
+              <th>Disk</th>
+              <th>Tags</th>
+              <th>Cert Expiry</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="nodes-tbody"><tr><td colspan="12" class="empty">Loading...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- INVENTORY TAB -->
+  <section id="tab-inventory" class="tab">
+    <div class="toolbar">
+      <div class="row">
+        <select id="inv-node-select" onchange="loadInventory(false)"></select>
+        <button class="btn" onclick="loadInventory(false, null, this)">Load Cached</button>
+        <button class="btn btn-primary" onclick="loadInventory(true, null, this)">Live Refresh</button>
+      </div>
+    </div>
+    <div id="inventory-content" class="card"><div class="empty">Select a node to inspect inventory.</div></div>
+  </section>
+
+  <!-- FIREWALL TAB -->
+  <section id="tab-firewall" class="tab">
+    <div class="toolbar">
+      <div class="row">
+        <select id="fw-node-select" onchange="loadFirewallStatus()"></select>
+        <select id="fw-backend-select" title="Firewall Backend" onchange="loadFirewallStatus()">
+          <option value="auto">Auto</option>
+          <option value="ufw">ufw</option>
+          <option value="firewalld">firewalld</option>
+          <option value="iptables">iptables</option>
+        </select>
+        <button class="btn btn-primary" onclick="loadFirewallStatus(this)">Refresh</button>
+      </div>
+    </div>
+
+    <div id="fw-action-banner" class="inv-banner"></div>
+
+    <div class="card" id="fw-status-card">
+      <div class="fw-status-bar">
+        <div class="fw-status-meta">
+          <strong style="font-size:15px">Firewall Status</strong>
+          <span id="fw-state-badge" class="badge badge-yellow">UNKNOWN</span>
+          <span id="fw-backend-badge" class="badge badge-blue">Backend: auto</span>
+          <span id="fw-policy-badge" class="mono" style="color:var(--muted)">Default policy: -</span>
+        </div>
+        <div class="row">
+          <button class="btn btn-primary" onclick="runFirewallOp('enable', {}, this)">Enable Firewall</button>
+          <button class="btn btn-danger" onclick="runFirewallOp('disable', {}, this)">Disable Firewall</button>
+          <button class="btn" onclick="runFirewallOp('reload', {}, this)">Reload</button>
+        </div>
+      </div>
+      <div id="fw-output-panel" class="config-output-panel">
+        <div class="row" style="justify-content:space-between">
+          <strong id="fw-output-title" class="mono">Firewall Command Output</strong>
+          <button class="btn btn-sm" onclick="$('fw-output-panel').classList.remove('open')">Close</button>
+        </div>
+        <pre id="fw-output-pre" class="pkg-output-pre"></pre>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Add Firewall Rule</h2>
+      <div class="fw-form-grid">
+        <div class="field" style="margin-bottom:0">
+          <label>Action</label>
+          <select id="fw-rule-action" style="width:100%">
+            <option value="allow">allow</option>
+            <option value="deny">deny</option>
+          </select>
+        </div>
+        <div class="field" style="margin-bottom:0">
+          <label>Port</label>
+          <input id="fw-rule-port" style="width:100%" placeholder="e.g. 80, 443, 8000:8100" />
+        </div>
+        <div class="field" style="margin-bottom:0">
+          <label>Protocol</label>
+          <select id="fw-rule-protocol" style="width:100%">
+            <option value="tcp">tcp</option>
+            <option value="udp">udp</option>
+            <option value="any">any</option>
+          </select>
+        </div>
+        <div class="field" style="margin-bottom:0">
+          <label>From IP/CIDR</label>
+          <input id="fw-rule-from" style="width:100%" value="any" placeholder="any or 10.0.0.0/24" />
+        </div>
+        <div class="field" style="margin-bottom:0">
+          <label>Comment</label>
+          <input id="fw-rule-comment" style="width:100%" placeholder="Optional comment" />
+        </div>
+        <div class="field" style="margin-bottom:0">
+          <button class="btn btn-primary" style="width:100%" onclick="addFirewallRule(this)">+ Add Rule</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-header">
+        <h3>Firewall Rules (<span id="fw-rules-count">0</span>)</h3>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#ID</th>
+              <th>Action</th>
+              <th>Port/Proto</th>
+              <th>From</th>
+              <th>Comment</th>
+              <th>Raw</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="fw-rules-tbody">
+            <tr><td colspan="7" class="empty">Select a node and click Refresh to inspect firewall rules.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- CONFIGS & POLICIES TAB -->
+  <section id="tab-drift" class="tab">
+    <div class="toolbar">
+      <div class="row" style="flex:1;min-width:240px">
+        <input id="config-search-input" placeholder="Search saved configs & presets by name, tag, or YAML..." oninput="renderConfigsAndPresets()" style="flex:1;min-width:240px" />
+      </div>
+      <div class="row">
+        <button class="btn btn-primary" onclick="triggerDriftCheck(this)">Trigger Drift Check</button>
+        <button class="btn" onclick="loadDriftTab()">Refresh</button>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>Saved Configurations &amp; Policies</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Name</th><th>Policy</th><th>Interval</th><th>Enabled</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="manifests-tbody"><tr><td colspan="5" class="empty">Loading...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" id="config-editor-card">
+        <h2>YAML Configuration Editor</h2>
+        <div class="row" style="margin-bottom:10px">
+          <div class="field" style="flex:1;min-width:180px;margin-bottom:0">
+            <label>Selected Node (for Diff / Apply)</label>
+            <select id="mm-target-node-select" style="width:100%">
+              <option value="">(Use manifest targets)</option>
+            </select>
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label>Drift Policy</label>
+            <select id="mm-policy">
+              <option value="alert">alert</option>
+              <option value="auto_reconcile">auto_reconcile</option>
+            </select>
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label>Interval (secs)</label>
+            <input id="mm-interval" type="number" value="300" min="10" style="width:100px" />
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label>Enabled</label>
+            <select id="mm-enabled">
+              <option value="true">true</option>
+              <option value="false">false</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label>Manifest YAML</label>
+          <textarea id="mm-yaml" style="min-height:220px" placeholder="name: base-nginx&#10;targets:&#10;  tags: [&quot;role:web&quot;]&#10;files: []"></textarea>
+        </div>
+        <div class="row">
+          <button class="btn btn-primary" onclick="saveManagedManifest(this)">Save Config</button>
+          <button class="btn" onclick="runConfigEditorAction('diff', this)">Diff on Selected Node</button>
+          <button class="btn btn-warning" onclick="runConfigEditorAction('apply', this)">Apply on Selected Node</button>
+          <button class="btn btn-danger" onclick="openTeardownForCurrentManifest()">Teardown</button>
+          <button class="btn btn-danger" onclick="deleteCurrentManifest(this)">Delete</button>
+        </div>
+        <div id="mm-action-output-panel" class="config-output-panel">
+          <div class="row" style="justify-content:space-between">
+            <strong id="mm-action-output-title" class="mono">Configuration Action Output</strong>
+            <button class="btn btn-sm" onclick="$('mm-action-output-panel').classList.remove('open')">Close</button>
+          </div>
+          <pre id="mm-action-output" class="pkg-output-pre"></pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-header">
+        <h2>Built-in Presets Catalog</h2>
+        <span class="mono" style="color:var(--muted)" id="presets-count-label">Loading presets...</span>
+      </div>
+      <div id="presets-grid" class="presets-grid">
+        <div class="empty">Loading presets...</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Recent Drift Events</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Time</th><th>Node</th><th>Manifest</th><th>Status</th><th>Changes</th><th>Auto-Reconciled</th></tr>
+          </thead>
+          <tbody id="drift-events-tbody"><tr><td colspan="6" class="empty">Loading...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- DEPLOY TAB -->
+  <section id="tab-deploy" class="tab">
+    <div class="card">
+      <h2>Deploy Manifest (Diff / Apply)</h2>
+      <div class="row" style="margin-bottom:10px">
+        <div class="field">
+          <label>Target Node (optional; leave empty to use manifest targets)</label>
+          <select id="deploy-node-select"><option value="">(Use manifest targets)</option></select>
+        </div>
+        <div class="field">
+          <label>Dry Run (Apply only)</label>
+          <select id="deploy-dry-run">
+            <option value="false">false</option>
+            <option value="true">true</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label>Manifest YAML</label>
+        <textarea id="deploy-yaml" placeholder="name: web-config&#10;files:&#10;  - path: /etc/app.conf&#10;    content: &quot;hello&quot;"></textarea>
+      </div>
+      <div class="row">
+        <button class="btn" onclick="runDeploy('diff', this)">Diff Manifest</button>
+        <button class="btn btn-primary" onclick="runDeploy('apply', this)">Apply Manifest</button>
+      </div>
+      <pre id="deploy-output" style="display:none"></pre>
+    </div>
+  </section>
+
+  <!-- SECRETS & VARIABLES TAB -->
+  <section id="tab-secrets" class="tab">
+    <div class="grid-2">
+      <div class="card">
+        <h2>Encrypted Secrets (Write-Only)</h2>
+        <div class="row">
+          <div class="field"><label>Name</label><input id="sec-name" placeholder="db_password" /></div>
+          <div class="field"><label>Scope (Node ID or empty=global)</label><input id="sec-node" placeholder="(global)" /></div>
+          <div class="field"><label>Value (never displayed)</label><input id="sec-value" type="password" placeholder="••••••••" /></div>
+        </div>
+        <button class="btn btn-primary" onclick="saveSecret(this)">Set Secret</button>
+        <div class="table-wrap" style="margin-top:14px">
+          <table>
+            <thead><tr><th>Name</th><th>Scope</th><th>Updated</th><th></th></tr></thead>
+            <tbody id="secrets-tbody"><tr><td colspan="4" class="empty">Loading...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Per-Node Variables</h2>
+        <div class="row">
+          <div class="field"><label>Node ID</label><input id="var-node" placeholder="node-01" /></div>
+          <div class="field"><label>Key</label><input id="var-key" placeholder="listen_port" /></div>
+          <div class="field"><label>Value</label><input id="var-value" placeholder="8080" /></div>
+        </div>
+        <button class="btn btn-primary" onclick="saveVariable(this)">Set Variable</button>
+        <div class="table-wrap" style="margin-top:14px">
+          <table>
+            <thead><tr><th>Node ID</th><th>Key</th><th>Value</th><th></th></tr></thead>
+            <tbody id="vars-tbody"><tr><td colspan="4" class="empty">Loading...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- AUDIT LOG TAB -->
+  <section id="tab-audit" class="tab">
+    <div class="toolbar">
+      <div class="row">
+        <input id="audit-node-filter" list="audit-node-datalist" placeholder="Node / Target (all)" style="min-width:160px" />
+        <datalist id="audit-node-datalist"></datalist>
+        <select id="audit-action-filter" title="Filter by action">
+          <option value="">All Actions</option>
+          <option value="apply_manifest">apply_manifest</option>
+          <option value="diff_manifest">diff_manifest</option>
+          <option value="service_action">service_action</option>
+          <option value="package_action">package_action</option>
+          <option value="package_operation">package_operation</option>
+          <option value="firewall_operation">firewall_operation</option>
+          <option value="edit_hosts">edit_hosts</option>
+          <option value="configure_ntp">configure_ntp</option>
+          <option value="container_action">container_action</option>
+          <option value="upgrade_agent">upgrade_agent</option>
+          <option value="drift_alert">drift_alert</option>
+          <option value="drift_reconcile">drift_reconcile</option>
+          <option value="trigger_drift_check">trigger_drift_check</option>
+          <option value="enroll">enroll</option>
+          <option value="bootstrap_node">bootstrap_node</option>
+          <option value="revoke_node">revoke_node</option>
+          <option value="renew_cert">renew_cert</option>
+          <option value="set_secret">set_secret</option>
+          <option value="delete_secret">delete_secret</option>
+          <option value="set_node_variable">set_node_variable</option>
+          <option value="delete_node_variable">delete_node_variable</option>
+          <option value="put_managed_manifest">put_managed_manifest</option>
+          <option value="delete_managed_manifest">delete_managed_manifest</option>
+          <option value="teardown_manifest">teardown_manifest</option>
+        </select>
+        <select id="audit-status-filter" title="Filter by status">
+          <option value="">All Statuses</option>
+          <option value="success">success</option>
+          <option value="failed">failed</option>
+          <option value="drifted">drifted</option>
+          <option value="reconciled">reconciled</option>
+        </select>
+        <input id="audit-search-filter" placeholder="Search actor, target, details..." style="min-width:200px" onkeydown="if(event.key==='Enter')loadAudit()" />
+        <select id="audit-limit" title="Max entries">
+          <option value="50">50</option>
+          <option value="100" selected>100</option>
+          <option value="250">250</option>
+        </select>
+        <button class="btn btn-primary" onclick="loadAudit()">Filter</button>
+        <button class="btn" onclick="resetAuditFilters()">Reset</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Status</th><th>Details</th></tr>
+          </thead>
+          <tbody id="audit-tbody"><tr><td colspan="6" class="empty">Loading...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- BOOTSTRAP MODAL -->
+<div id="bootstrap-modal" class="modal-backdrop" onclick="if(event.target===this)closeBootstrapModal()">
+  <div class="modal">
+    <h2 style="margin-top:0">Bootstrap Node via SSH</h2>
+    <div class="row">
+      <div class="field" style="flex:2"><label>SSH Host</label><input id="bs-host" style="width:100%" placeholder="10.0.0.15" /></div>
+      <div class="field" style="flex:1"><label>Port</label><input id="bs-port" type="number" value="22" style="width:100%" /></div>
+    </div>
+    <div class="row">
+      <div class="field" style="flex:1"><label>Username</label><input id="bs-user" value="root" style="width:100%" /></div>
+      <div class="field" style="flex:1"><label>Node ID (optional)</label><input id="bs-node-id" style="width:100%" placeholder="auto-generated" /></div>
+    </div>
+    <div class="row">
+      <div class="field" style="flex:1"><label>Tags (comma-separated)</label><input id="bs-tags" style="width:100%" placeholder="role:web,env:prod" /></div>
+      <div class="field" style="flex:1"><label>Server Address (optional)</label><input id="bs-server-addr" style="width:100%" placeholder="host.docker.internal or server IP" /></div>
+    </div>
+    <div class="field">
+      <div class="row" style="justify-content:space-between;margin-bottom:4px">
+        <label style="margin:0">SSH Private Key PEM</label>
+        <label class="btn" style="font-size:11px;padding:3px 8px;cursor:pointer">Load key file<input id="bs-key-file" type="file" style="display:none" onchange="loadBootstrapKeyFile(this)" /></label>
+      </div>
+      <textarea id="bs-key" style="min-height:110px" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+    </div>
+    <div class="row" style="justify-content:flex-end">
+      <button class="btn" onclick="closeBootstrapModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="submitBootstrap(this)">Bootstrap</button>
+    </div>
+  </div>
+</div>
+
+<!-- LOGS MODAL -->
+<div id="logs-modal" class="modal-backdrop" onclick="if(event.target===this)closeLogsModal()">
+  <div class="modal logs-modal">
+    <div class="row" style="justify-content:space-between">
+      <h2 id="logs-modal-title" style="margin:0;font-size:15px" class="mono">Logs</h2>
+      <div class="row" style="gap:8px">
+        <select id="logs-tail-select" onchange="fetchModalLogs()" title="Tail lines">
+          <option value="50">50 lines</option>
+          <option value="200" selected>200 lines</option>
+          <option value="500">500 lines</option>
+        </select>
+        <button class="btn btn-sm" onclick="fetchModalLogs(this)">Refresh</button>
+        <button class="btn btn-sm" onclick="copyModalLogs()">Copy</button>
+        <button class="btn btn-sm btn-danger" onclick="closeLogsModal()">Close</button>
+      </div>
+    </div>
+    <pre id="logs-modal-output" class="logs-terminal">Loading logs...</pre>
+  </div>
+</div>
+
+<!-- TEARDOWN / DESTROY CONFIRMATION MODAL -->
+<div id="teardown-modal" class="modal-backdrop" onclick="if(event.target===this)closeTeardownModal()">
+  <div class="modal">
+    <div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <h2 style="margin:0;color:var(--red)">Teardown / Destroy Configuration</h2>
+      <button class="btn btn-sm" onclick="closeTeardownModal()">Close</button>
+    </div>
+    <div class="warning-callout">
+      <strong>Warning:</strong> Tearing down <span id="td-manifest-name" class="mono" style="color:var(--red);font-weight:600"></span> will
+      <strong>stop &amp; disable managed services</strong>, <strong>bring down Docker Compose stacks</strong>, and
+      <strong>delete managed files</strong> on the targeted remote node(s).
+    </div>
+    <div class="field">
+      <label for="td-node-select">Target Node(s)</label>
+      <select id="td-node-select" style="width:100%">
+        <option value="">All matching online nodes</option>
+      </select>
+    </div>
+    <label class="checkbox-row">
+      <input type="checkbox" id="td-remove-packages" />
+      <span>Also uninstall packages declared in this manifest</span>
+    </label>
+    <label class="checkbox-row">
+      <input type="checkbox" id="td-delete-after" checked />
+      <span>Remove configuration from Control Plane after teardown</span>
+    </label>
+    <div class="row" style="justify-content:flex-end;margin-top:16px">
+      <button class="btn" onclick="closeTeardownModal()">Cancel</button>
+      <button class="btn btn-danger" id="td-confirm-btn" onclick="submitTeardownManifest(this)">Confirm Teardown</button>
+    </div>
+  </div>
+</div>
+
+<!-- SIGN IN OVERLAY MODAL -->
+<div id="login-modal" class="modal-backdrop" style="z-index:1100;background:rgba(13,17,23,0.92);backdrop-filter:blur(4px)">
+  <div class="modal" style="max-width:440px">
+    <h2 style="margin:0 0 6px 0;font-size:17px">Sign In to ConfigManager</h2>
+    <p style="margin:0 0 14px 0;font-size:12px;color:var(--muted)">
+      Enter your administrator HTTP token to access the Control Plane dashboard.
+    </p>
+    <form onsubmit="submitLogin(event)">
+      <div class="field">
+        <label for="login-token-input">Authentication Token</label>
+        <input
+          id="login-token-input"
+          type="password"
+          autocomplete="current-password"
+          placeholder="Token from data/webui.token or CM_HTTP_TOKEN"
+          style="width:100%;font-family:var(--mono)"
+          required
+        />
+      </div>
+      <div id="login-error" style="display:none;color:var(--red);font-size:12px;margin-bottom:10px"></div>
+      <div class="row" style="justify-content:flex-end;margin-top:14px">
+        <button type="submit" class="btn btn-primary" id="login-submit-btn">Sign In</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- HELP & CONFIGURATION GUIDE MODAL -->
+<div id="help-modal" class="modal-backdrop" onclick="if(event.target===this)closeHelpModal()">
+  <div class="modal help-modal">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0;font-size:16px">Help &amp; Configuration Guide</h2>
+      <button class="btn btn-sm btn-danger" onclick="closeHelpModal()">Close</button>
+    </div>
+    <div class="help-body">
+      <div class="help-section">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px">
+          <h3 style="margin:0">1. Declarative YAML Manifest Reference</h3>
+          <button class="btn btn-sm" onclick="copyHelpYaml()">Copy Example</button>
+        </div>
+        <p>Manifests describe desired node state idempotently across packages, files/templates, systemd services, and Docker Compose stacks.</p>
+        <pre id="help-yaml-example" class="help-code">name: nginx-frontend
+targets:
+  nodes: []                  # Explicit node IDs (optional)
+  tags: ["role:web"]         # Match nodes having all listed tags (empty = all)
+variables:
+  listen_port: "8080"
+packages:
+  - name: nginx
+    state: present           # present | latest | absent
+files:
+  - path: /etc/nginx/conf.d/app.conf
+    state: present           # present | absent
+    template: templates/app.conf.j2  # Or inline `content: |`
+    owner: root:root
+    mode: "0644"
+    validate_cmd: "nginx -t" # Runs before reload; triggers rollback on failure
+    notify_service: nginx.service
+services:
+  - name: nginx.service
+    enabled: true
+    state: running           # running | stopped | restarted | reloaded
+docker_compose:
+  - project: monitoring
+    path: /opt/monitoring/docker-compose.yml
+    state: up                # up | down | restarted
+    content: |
+      services:
+        node-exporter:
+          image: prom/node-exporter:v1.8.2</pre>
+      </div>
+
+      <div class="help-section">
+        <h3>2. Encrypted Secrets &amp; Per-Node Variables</h3>
+        <ul>
+          <li><strong>Secrets:</strong> Stored encrypted at rest (ChaCha20-Poly1305) in the Control Plane. Reference them in MiniJinja templates via <code class="mono">{{ secrets.&lt;name&gt; }}</code>. Node-scoped secrets override global secrets of the same name.</li>
+          <li><strong>Per-Node Variables:</strong> Define node-specific overrides in the <em>Secrets &amp; Vars</em> tab and reference them as <code class="mono">{{ &lt;var_key&gt; }}</code> inside templates.</li>
+          <li><strong>Automatic Redaction:</strong> Secret values are decrypted only in memory during dispatch and automatically masked as <code class="mono">***REDACTED***</code> in diff reports, apply outputs, and audit logs.</li>
+        </ul>
+      </div>
+
+      <div class="help-section">
+        <h3>3. Drift Detection, Auto-Reconcile, Rollback &amp; Teardown</h3>
+        <ul>
+          <li><strong>Drift Policies:</strong> Saved configs run periodic checks with policy <code class="mono">alert</code> (record drift events only) or <code class="mono">auto_reconcile</code> (automatically re-apply drifted resources).</li>
+          <li><strong>Transactional Rollback:</strong> Before modifying files, the agent snapshots backups. If <code class="mono">validate_cmd</code> or a service reload/restart fails, previous file contents are restored automatically and reported in the apply output.</li>
+          <li><strong>Safe Teardown / Destroy:</strong> Clicking <strong>Teardown</strong> generates a reversed manifest that stops/disables services, brings down Docker Compose projects, and removes managed files (<code class="mono">state: absent</code>). Packages are preserved unless <em>Also uninstall packages</em> is explicitly checked.</li>
+        </ul>
+      </div>
+
+      <div class="help-section">
+        <h3>4. Quick Actions, Live Logs, Packages, Firewall &amp; OTA Self-Update</h3>
+        <ul>
+          <li><strong>Inventory Quick Actions &amp; Live Logs:</strong> In the <em>Inventory</em> tab, start/stop/restart systemd services, Docker containers, and Compose stacks, or click <strong>Logs</strong> to tail live journalctl/Docker output.</li>
+          <li><strong>Package Management:</strong> Search remote repositories (<code class="mono">apt</code>, <code class="mono">dnf</code>, <code class="mono">pacman</code>), update caches, install/remove packages, or run full system upgrades directly from <em>Inventory</em>.</li>
+          <li><strong>Firewall Management:</strong> Inspect status, toggle <code class="mono">ufw</code> / <code class="mono">firewalld</code> / <code class="mono">iptables</code>, and add or delete port/IP rules in the <em>Firewall</em> tab.</li>
+          <li><strong>OTA Agent Self-Update:</strong> Drop compiled static <code class="mono">cm-agent-linux-&lt;arch&gt;</code> binaries into the server's <code class="mono">agent-bins/</code> directory. Agents report their SHA-256 on heartbeat and can be upgraded individually or fleet-wide from the <em>Nodes</em> tab.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let cachedNodes = [];
+let activeProgressCount = 0;
+let progressTimerInterval = null;
+let progressStartedAt = 0;
+
+function toast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3800);
+}
+
+async function runWithProgress(label, asyncFn, triggerBtn) {
+  const bar = $('action-progress-bar');
+  const lbl = $('action-progress-label');
+  const tmr = $('action-progress-timer');
+  activeProgressCount += 1;
+  progressStartedAt = Date.now();
+  lbl.textContent = `Running: ${label}...`;
+  tmr.textContent = '0.0s';
+  bar.classList.add('active');
+  if (triggerBtn && typeof triggerBtn.disabled === 'boolean') {
+    triggerBtn.disabled = true;
+  }
+  clearInterval(progressTimerInterval);
+  progressTimerInterval = setInterval(() => {
+    const secs = ((Date.now() - progressStartedAt) / 1000).toFixed(1);
+    tmr.textContent = `${secs}s`;
+    lbl.textContent = `Running: ${label}... (${secs}s)`;
+  }, 100);
+  try {
+    return await asyncFn();
+  } finally {
+    if (triggerBtn && typeof triggerBtn.disabled === 'boolean') {
+      triggerBtn.disabled = false;
+    }
+    activeProgressCount = Math.max(0, activeProgressCount - 1);
+    if (activeProgressCount === 0) {
+      clearInterval(progressTimerInterval);
+      progressTimerInterval = null;
+      bar.classList.remove('active');
+    }
+  }
+}
+
+function fmtTs(unix) {
+  if (!unix) return '-';
+  return new Date(unix * 1000).toLocaleString();
+}
+
+function fmtBytes(bytes) {
+  const b = Number(bytes || 0);
+  if (!b || b <= 0) return '0 B';
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  const i = Math.min(Math.floor(Math.log(b) / Math.log(1024)), units.length - 1);
+  const val = b / Math.pow(1024, i);
+  return `${val >= 100 ? val.toFixed(0) : val.toFixed(1)} ${units[i]}`;
+}
+
+function fmtUptime(secs) {
+  const s = Math.floor(Number(secs || 0));
+  if (!s || s <= 0) return '-';
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h ${m}m`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m ${s % 60}s`;
+}
+
+function pctColorClass(pct) {
+  if (pct > 85) return 'fill-red';
+  if (pct >= 70) return 'fill-yellow';
+  return 'fill-green';
+}
+
+function renderMiniBar(pct, topLeft, topRight) {
+  const clamped = Math.max(0, Math.min(100, Number(pct || 0)));
+  return `
+    <div class="mini-metric">
+      <div class="mini-metric-text"><span>${esc(topLeft)}</span><span style="color:var(--muted)">${esc(topRight)}</span></div>
+      <div class="res-bar"><div class="res-bar-fill ${pctColorClass(clamped)}" style="width:${clamped.toFixed(1)}%"></div></div>
+    </div>
+  `;
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function statusBadge(status) {
+  const st = String(status || '').toLowerCase();
+  if (st === 'online' || st === 'in_sync' || st === 'reconciled' || st === 'success') {
+    return `<span class="badge badge-green">${esc(status)}</span>`;
+  }
+  if (st === 'drifted' || st === 'enrolled' || st === 'pending') {
+    return `<span class="badge badge-yellow">${esc(status)}</span>`;
+  }
+  if (st === 'revoked' || st === 'error' || st === 'failed' || st === 'offline') {
+    return `<span class="badge badge-red">${esc(status)}</span>`;
+  }
+  return `<span class="badge badge-blue">${esc(status)}</span>`;
+}
+
+function openLoginModal() {
+  const modal = $('login-modal');
+  if (!modal) return;
+  modal.classList.add('open');
+  const errEl = $('login-error');
+  if (errEl) {
+    errEl.style.display = 'none';
+    errEl.textContent = '';
+  }
+  const input = $('login-token-input');
+  if (input) {
+    input.value = '';
+    setTimeout(() => input.focus(), 50);
+  }
+}
+
+function closeLoginModal() {
+  const modal = $('login-modal');
+  if (modal) modal.classList.remove('open');
+}
+
+async function submitLogin(ev) {
+  if (ev) ev.preventDefault();
+  const input = $('login-token-input');
+  const errEl = $('login-error');
+  const btn = $('login-submit-btn');
+  const token = (input?.value || '').trim();
+  if (!token) return;
+
+  if (btn) btn.disabled = true;
+  if (errEl) {
+    errEl.style.display = 'none';
+    errEl.textContent = '';
+  }
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (errEl) {
+        errEl.textContent = data.error === 'unauthorized' ? 'Invalid authentication token.' : (data.error || `HTTP ${res.status}`);
+        errEl.style.display = 'block';
+      }
+      return;
+    }
+    closeLoginModal();
+    toast('Signed in');
+    loadNodes();
+  } catch (e) {
+    if (errEl) {
+      errEl.textContent = e.message || 'Sign in failed';
+      errEl.style.display = 'block';
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function logoutWebUi() {
+  try {
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+    });
+  } catch (_) {}
+  toast('Signed out');
+  openLoginModal();
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    ...opts,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    openLoginModal();
+    throw new Error('Unauthorized — please sign in');
+  }
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+document.querySelectorAll('#nav-tabs button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#nav-tabs button').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+    btn.classList.add('active');
+    const tab = btn.dataset.tab;
+    $(`tab-${tab}`).classList.add('active');
+    if (tab === 'nodes') loadNodes();
+    if (tab === 'inventory') populateNodeSelects();
+    if (tab === 'firewall') {
+      populateNodeSelects();
+      if ($('fw-node-select')?.value) loadFirewallStatus();
+    }
+    if (tab === 'drift') {
+      populateNodeSelects();
+      loadDriftTab();
+    }
+    if (tab === 'deploy') populateNodeSelects();
+    if (tab === 'secrets') loadSecretsAndVars();
+    if (tab === 'audit') loadAudit();
+  });
+});
+
+async function loadHealth() {
+  try {
+    const h = await api('/api/health');
+    $('health-dot').style.background = 'var(--green)';
+    $('health-pill').textContent = `Healthy · ${h.nodes_connected} online`;
+  } catch (e) {
+    $('health-dot').style.background = 'var(--red)';
+    $('health-pill').textContent = 'Unreachable';
+  }
+}
+
+async function loadNodes() {
+  try {
+    const tag = $('nodes-tag-filter').value.trim();
+    const qs = tag ? `?tag=${encodeURIComponent(tag)}` : '';
+    const data = await api(`/api/nodes${qs}`);
+    cachedNodes = data.nodes || [];
+    populateNodeSelects();
+    const tb = $('nodes-tbody');
+    if (!cachedNodes.length) {
+      tb.innerHTML = '<tr><td colspan="12" class="empty">No nodes enrolled yet.</td></tr>';
+      return;
+    }
+    tb.innerHTML = cachedNodes.map((n) => {
+      const cpuPct = Number(n.cpu_usage_percent || 0);
+      const load1m = Number(n.load_avg_1m || 0);
+      const memTot = Number(n.memory_total_bytes || 0);
+      const memUsed = Number(n.memory_used_bytes || 0);
+      const memPct = memTot > 0 ? (memUsed / memTot) * 100 : 0;
+      const diskTot = Number(n.disk_total_bytes || 0);
+      const diskUsed = Number(n.disk_used_bytes || 0);
+      const diskPct = diskTot > 0 ? (diskUsed / diskTot) * 100 : 0;
+
+      const cpuCell = (cpuPct > 0 || load1m > 0)
+        ? renderMiniBar(cpuPct, `${cpuPct.toFixed(0)}%`, `L:${load1m.toFixed(2)}`)
+        : '<span class="mono" style="color:var(--muted)">-</span>';
+      const ramCell = memTot > 0
+        ? renderMiniBar(memPct, `${memPct.toFixed(0)}%`, fmtBytes(memUsed))
+        : '<span class="mono" style="color:var(--muted)">-</span>';
+      const diskCell = diskTot > 0
+        ? renderMiniBar(diskPct, `${diskPct.toFixed(0)}%`, fmtBytes(diskUsed))
+        : '<span class="mono" style="color:var(--muted)">-</span>';
+
+      return `
+        <tr>
+          <td class="mono">${esc(n.node_id)}</td>
+          <td>${esc(n.hostname || '-')}</td>
+          <td class="mono">${esc(n.address || '-')}</td>
+          <td class="mono">${esc(n.agent_version || '-')}</td>
+          <td class="mono">${esc(n.arch || '-')}</td>
+          <td>${statusBadge(n.status)}</td>
+          <td>${cpuCell}</td>
+          <td>${ramCell}</td>
+          <td>${diskCell}</td>
+          <td>${(n.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join('') || '-'}</td>
+          <td class="mono">${fmtTs(n.cert_expires_unix)}</td>
+          <td>
+            <div class="actions-cell">
+              <button class="btn btn-sm" onclick="inspectNodeInventory(${jsArg(n.node_id)})">Inventory</button>
+              ${String(n.status || '').toLowerCase() === 'online' ? `<button class="btn btn-sm btn-primary" onclick="upgradeNode(${jsArg(n.node_id)}, this)">Upgrade</button>` : ''}
+              <button class="btn btn-sm btn-danger" onclick="revokeNode(${jsArg(n.node_id)}, this)">Revoke</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  } catch (e) { toast(e.message); }
+}
+
+function populateNodeSelects() {
+  const invSel = $('inv-node-select');
+  const fwSel = $('fw-node-select');
+  const mmSel = $('mm-target-node-select');
+  const depSel = $('deploy-node-select');
+  const auditList = $('audit-node-datalist');
+  const prevInv = invSel ? invSel.value : '';
+  const prevFw = fwSel ? fwSel.value : '';
+  const prevMm = mmSel ? mmSel.value : '';
+  const prevDep = depSel ? depSel.value : '';
+  const nodeOpts = cachedNodes.length
+    ? cachedNodes.map((n) => `<option value="${esc(n.node_id)}">${esc(n.node_id)} (${esc(n.status)})</option>`).join('')
+    : '<option value="">(No nodes)</option>';
+  const optionalNodeOpts = '<option value="">(Use manifest targets)</option>' +
+    cachedNodes.map((n) => `<option value="${esc(n.node_id)}">${esc(n.node_id)} (${esc(n.status)})</option>`).join('');
+  if (invSel) {
+    invSel.innerHTML = nodeOpts;
+    if (prevInv) invSel.value = prevInv;
+  }
+  if (fwSel) {
+    fwSel.innerHTML = nodeOpts;
+    if (prevFw) fwSel.value = prevFw;
+  }
+  if (mmSel) {
+    mmSel.innerHTML = optionalNodeOpts;
+    if (prevMm) mmSel.value = prevMm;
+  }
+  if (depSel) {
+    depSel.innerHTML = optionalNodeOpts;
+    if (prevDep) depSel.value = prevDep;
+  }
+  if (auditList) {
+    auditList.innerHTML = cachedNodes.map((n) => `<option value="${esc(n.node_id)}"></option>`).join('');
+  }
+}
+
+function inspectNodeInventory(nodeId) {
+  document.querySelector('#nav-tabs button[data-tab="inventory"]').click();
+  $('inv-node-select').value = nodeId;
+  loadInventory(false);
+}
+
+async function upgradeNode(nodeId, btn) {
+  try {
+    const r = await runWithProgress(`upgrade agent on ${nodeId}`, () =>
+      api(`/api/nodes/${encodeURIComponent(nodeId)}/upgrade`, { method: 'POST' }),
+      btn
+    );
+    const status = r.upgraded ? 'Upgraded' : (r.up_to_date ? 'Up to date' : 'Skipped');
+    toast(`${nodeId}: ${status} — ${r.message || ''}`);
+    loadNodes();
+  } catch (e) { toast(e.message); }
+}
+
+async function revokeNode(nodeId, btn) {
+  if (!confirm(`Revoke certificate for node '${nodeId}'?`)) return;
+  try {
+    const r = await runWithProgress(`revoke ${nodeId}`, () =>
+      api(`/api/nodes/${encodeURIComponent(nodeId)}/revoke`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: 'Revoked from Web UI' }),
+      }),
+      btn
+    );
+    toast(r.message || 'Revoked');
+    loadNodes();
+  } catch (e) { toast(e.message); }
+}
+
+function openBootstrapModal() { $('bootstrap-modal').classList.add('open'); }
+function closeBootstrapModal() { $('bootstrap-modal').classList.remove('open'); }
+
+function loadBootstrapKeyFile(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    $('bs-key').value = String(reader.result || '');
+    toast(`Loaded key file: ${file.name}`);
+  };
+  reader.onerror = () => toast('Failed to read SSH key file');
+  reader.readAsText(file);
+  input.value = '';
+}
+
+async function submitBootstrap(btn) {
+  try {
+    const host = $('bs-host').value.trim();
+    const tags = $('bs-tags').value.split(',').map((s) => s.trim()).filter(Boolean);
+    const r = await runWithProgress(`bootstrap ${host || 'node'}`, () =>
+      api('/api/nodes/bootstrap', {
+        method: 'POST',
+        body: JSON.stringify({
+          host,
+          port: parseInt($('bs-port').value, 10) || 22,
+          username: $('bs-user').value.trim(),
+          node_id: $('bs-node-id').value.trim(),
+          server_address: $('bs-server-addr').value.trim(),
+          tags,
+          ssh_private_key_pem: $('bs-key').value,
+        }),
+      }),
+      btn
+    );
+    toast(r.message || (r.success ? 'Bootstrapped' : 'Bootstrap failed'));
+    if (r.success) { closeBootstrapModal(); loadNodes(); }
+  } catch (e) { toast(e.message); }
+}
+
+let currentInventory = null;
+let logsModalCtx = { nodeId: '', sourceType: '', target: '', workingDir: '' };
+
+function jsArg(s) {
+  return esc(JSON.stringify(String(s ?? '')));
+}
+
+function setInvBanner(kind, msg) {
+  const el = $('inv-action-banner');
+  if (!el) return;
+  el.className = `inv-banner ${kind}`;
+  el.textContent = msg;
+}
+
+function showPkgOpOutput(title, text, ok) {
+  const panel = $('pkg-op-output-panel');
+  const heading = $('pkg-op-output-title');
+  const pre = $('pkg-op-output');
+  if (!panel || !heading || !pre) return;
+  heading.textContent = title;
+  heading.style.color = ok ? 'var(--green)' : 'var(--red)';
+  pre.textContent = text && text.length ? text : '(No output)';
+  panel.classList.add('open');
+}
+
+function closePkgOpOutput() {
+  const panel = $('pkg-op-output-panel');
+  if (panel) panel.classList.remove('open');
+}
+
+function renderInventoryServices() {
+  if (!currentInventory) return;
+  const units = currentInventory.snap.systemd_units || [];
+  const q = ($('inv-svc-filter')?.value || '').trim().toLowerCase();
+  const filtered = q
+    ? units.filter((u) =>
+        String(u.name || '').toLowerCase().includes(q) ||
+        String(u.description || '').toLowerCase().includes(q) ||
+        String(u.active_state || '').toLowerCase().includes(q)
+      )
+    : units;
+  const tb = $('inv-svc-tbody');
+  if (!tb) return;
+  if (!filtered.length) {
+    tb.innerHTML = '<tr><td colspan="5" class="empty">No matching systemd services.</td></tr>';
+    return;
+  }
+  const shown = filtered.slice(0, 200);
+  tb.innerHTML = shown.map((u) => {
+    const active = String(u.active_state || '').toLowerCase();
+    const stateBadgeClass = active === 'active' ? 'badge-green' : (active === 'failed' ? 'badge-red' : 'badge-yellow');
+    const keepState = active === 'active' ? 'running' : 'stopped';
+    const toggleLabel = u.enabled ? 'Disable' : 'Enable';
+    const nextEnabled = !u.enabled;
+    return `
+      <tr>
+        <td>
+          <div class="mono">${esc(u.name)}</div>
+          ${u.description ? `<div style="font-size:11px;color:var(--muted)">${esc(u.description)}</div>` : ''}
+        </td>
+        <td><span class="badge ${stateBadgeClass}">${esc(u.active_state || '-')}${u.sub_state ? ` (${esc(u.sub_state)})` : ''}</span></td>
+        <td>${u.enabled ? '<span class="badge badge-green">enabled</span>' : '<span class="badge badge-yellow">disabled</span>'}</td>
+        <td class="mono">${u.main_pid ? esc(u.main_pid) : '-'}</td>
+        <td>
+          <div class="actions-cell">
+            <button class="btn btn-sm" onclick="runServiceAction(${jsArg(u.name)}, 'running', null, this)">Start</button>
+            <button class="btn btn-sm btn-danger" onclick="runServiceAction(${jsArg(u.name)}, 'stopped', null, this)">Stop</button>
+            <button class="btn btn-sm" onclick="runServiceAction(${jsArg(u.name)}, 'restarted', null, this)">Restart</button>
+            <button class="btn btn-sm" onclick="runServiceAction(${jsArg(u.name)}, '${keepState}', ${nextEnabled}, this)">${toggleLabel}</button>
+            <button class="btn btn-sm btn-primary" onclick="openLogsModal('systemd', ${jsArg(u.name)}, '')">Logs</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join('') + (filtered.length > shown.length
+    ? `<tr><td colspan="5" class="empty">Showing ${shown.length} of ${filtered.length} matching services. Refine filter to see more.</td></tr>`
+    : '');
+}
+
+function renderInventoryPackages() {
+  if (!currentInventory) return;
+  const pkgs = currentInventory.snap.packages || [];
+  const q = ($('inv-pkg-filter')?.value || '').trim().toLowerCase();
+  const filtered = q
+    ? pkgs.filter((p) =>
+        String(p.name || '').toLowerCase().includes(q) ||
+        String(p.version || '').toLowerCase().includes(q) ||
+        String(p.manager || '').toLowerCase().includes(q)
+      )
+    : pkgs;
+  const tb = $('inv-pkg-tbody');
+  if (!tb) return;
+  if (!filtered.length) {
+    tb.innerHTML = '<tr><td colspan="5" class="empty">No matching packages.</td></tr>';
+    return;
+  }
+  const shown = filtered.slice(0, 200);
+  tb.innerHTML = shown.map((p) => `
+    <tr>
+      <td class="mono">${esc(p.name)}</td>
+      <td class="mono">${esc(p.version || '-')}</td>
+      <td><span class="tag">${esc(p.manager || '-')}</span></td>
+      <td class="mono">${esc(p.arch || '-')}</td>
+      <td>
+        <div class="actions-cell">
+          <button class="btn btn-sm btn-danger" onclick="removePackage(${jsArg(p.name)}, this)">Remove</button>
+        </div>
+      </td>
+    </tr>
+  `).join('') + (filtered.length > shown.length
+    ? `<tr><td colspan="5" class="empty">Showing ${shown.length} of ${filtered.length} matching packages. Refine filter to see more.</td></tr>`
+    : '');
+}
+
+async function runServiceAction(service, state, enabled, btn) {
+  const nodeId = $('inv-node-select').value;
+  if (!nodeId) return;
+  const desc = enabled === null || enabled === undefined
+    ? `${service} -> ${state}`
+    : `${service} -> ${enabled ? 'enable' : 'disable'}`;
+  setInvBanner('info', `Running service action: ${desc} on ${nodeId}...`);
+  try {
+    const body = { service, state };
+    if (enabled !== null && enabled !== undefined) body.enabled = enabled;
+    const r = await runWithProgress(`service ${desc} on ${nodeId}`, () =>
+      api(`/api/nodes/${encodeURIComponent(nodeId)}/service-action`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+      btn
+    );
+    const ok = !!r.success;
+    const msg = ok
+      ? `Service action succeeded: ${desc} on ${nodeId}`
+      : `Service action failed (${desc}): ${r.error_message || 'unknown error'}`;
+    toast(msg);
+    await loadInventory(true, { kind: ok ? 'ok' : 'err', msg });
+  } catch (e) {
+    setInvBanner('err', `Service action error (${desc}): ${e.message}`);
+    toast(e.message);
+  }
+}
+
+async function runContainerAction(targetType, target, action, workingDir, btn) {
+  const nodeId = $('inv-node-select').value;
+  if (!nodeId) return;
+  const desc = `${targetType} ${target} -> ${action}`;
+  setInvBanner('info', `Running container action: ${desc} on ${nodeId}...`);
+  try {
+    const r = await runWithProgress(`${desc} on ${nodeId}`, () =>
+      api(`/api/nodes/${encodeURIComponent(nodeId)}/container-action`, {
+        method: 'POST',
+        body: JSON.stringify({
+          target_type: targetType,
+          target,
+          action,
+          working_dir: workingDir || '',
+        }),
+      }),
+      btn
+    );
+    const ok = !!r.success;
+    const msg = ok
+      ? `Action succeeded: ${desc} on ${nodeId}${r.output ? ` — ${r.output.slice(0, 120)}` : ''}`
+      : `Action failed (${desc}): ${r.error_message || r.output || 'unknown error'}`;
+    toast(msg);
+    await loadInventory(true, { kind: ok ? 'ok' : 'err', msg });
+  } catch (e) {
+    setInvBanner('err', `Container action error (${desc}): ${e.message}`);
+    toast(e.message);
+  }
+}
+
+async function searchRepoPackages(btn) {
+  const nodeId = $('inv-node-select').value;
+  const query = ($('pkg-repo-search')?.value || '').trim();
+  const manager = $('pkg-manager-select')?.value || 'auto';
+  if (!nodeId) return;
+  if (!query) {
+    toast('Enter a package name or keyword to search.');
+    return;
+  }
+  const wrap = $('pkg-repo-results-wrap');
+  const tb = $('pkg-repo-results-tbody');
+  if (wrap) wrap.style.display = 'block';
+  if (tb) tb.innerHTML = '<tr><td colspan="5" class="empty">Searching repository...</td></tr>';
+  try {
+    const r = await runWithProgress(`search '${query}' (${manager}) on ${nodeId}`, () =>
+      api(`/api/nodes/${encodeURIComponent(nodeId)}/packages/op`, {
+        method: 'POST',
+        body: JSON.stringify({ operation: 'search', package_manager: manager, query }),
+      }),
+      btn
+    );
+    if (!r.success) {
+      if (tb) tb.innerHTML = `<tr><td colspan="5" class="empty">Search failed: ${esc(r.error_message || r.output || 'unknown error')}</td></tr>`;
+      toast(r.error_message || 'Repository search failed');
+      return;
+    }
+    const items = r.results || [];
+    if (!items.length) {
+      if (tb) tb.innerHTML = '<tr><td colspan="5" class="empty">No matching packages found in repository.</td></tr>';
+      return;
+    }
+    if (tb) {
+      tb.innerHTML = items.slice(0, 150).map((item) => `
+        <tr>
+          <td class="mono">${esc(item.name)}</td>
+          <td class="mono">${esc(item.version || '-')}</td>
+          <td>${esc(item.description || '-')}</td>
+          <td><span class="tag">${esc(item.manager || r.package_manager_used || manager)}</span></td>
+          <td>
+            <button class="btn btn-sm btn-primary" onclick="runPackageOp('install', ${jsArg(item.name)}, this)">Install</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+  } catch (e) {
+    if (tb) tb.innerHTML = `<tr><td colspan="5" class="empty">${esc(e.message)}</td></tr>`;
+    toast(e.message);
+  }
+}
+
+async function runPackageOp(operation, query, btn) {
+  const nodeId = $('inv-node-select').value;
+  const manager = $('pkg-manager-select')?.value || 'auto';
+  if (!nodeId) return;
+  if (operation === 'upgrade_all' && !confirm(`Upgrade ALL packages on '${nodeId}' using '${manager}'? This may take several minutes.`)) {
+    return;
+  }
+  if (operation === 'remove' && !confirm(`Remove package '${query}' from '${nodeId}'?`)) {
+    return;
+  }
+  const label = query ? `${operation} ${query} (${manager}) on ${nodeId}` : `${operation} (${manager}) on ${nodeId}`;
+  setInvBanner('info', `Running package operation: ${label}...`);
+  try {
+    const r = await runWithProgress(label, () =>
+      api(`/api/nodes/${encodeURIComponent(nodeId)}/packages/op`, {
+        method: 'POST',
+        body: JSON.stringify({
+          operation,
+          package_manager: manager,
+          query: query || '',
+        }),
+      }),
+      btn
+    );
+    const ok = !!r.success;
+    const used = r.package_manager_used || manager;
+    const summary = ok
+      ? `Package ${operation}${query ? ` '${query}'` : ''} succeeded via ${used} on ${nodeId}`
+      : `Package ${operation}${query ? ` '${query}'` : ''} failed: ${r.error_message || 'unknown error'}`;
+    toast(summary);
+    const combinedOutput = [r.output, r.error_message ? `ERROR: ${r.error_message}` : ''].filter(Boolean).join('\n');
+    const outputInfo = { title: `${operation}${query ? ` ${query}` : ''} (${used})`, text: combinedOutput, ok };
+    if (operation === 'install' || operation === 'remove' || operation === 'upgrade_all') {
+      await loadInventory(true, { kind: ok ? 'ok' : 'err', msg: summary }, null, outputInfo);
+    } else {
+      setInvBanner(ok ? 'ok' : 'err', summary);
+      showPkgOpOutput(outputInfo.title, outputInfo.text, outputInfo.ok);
+    }
+  } catch (e) {
+    setInvBanner('err', `Package operation error (${label}): ${e.message}`);
+    showPkgOpOutput(`Error: ${label}`, e.message, false);
+    toast(e.message);
+  }
+}
+
+async function installPackage(btn) {
+  const nodeId = $('inv-node-select').value;
+  const pkg = ($('pkg-install-name')?.value || '').trim();
+  const state = $('pkg-install-state')?.value || 'present';
+  const manager = $('pkg-manager-select')?.value || 'auto';
+  if (!nodeId || !pkg) {
+    toast('Enter a package name to install.');
+    return;
+  }
+  if (manager !== 'auto' && state === 'present') {
+    return runPackageOp('install', pkg, btn);
+  }
+  setInvBanner('info', `Installing package '${pkg}' (${state}) on ${nodeId}...`);
+  try {
+    const r = await runWithProgress(`install '${pkg}' on ${nodeId}`, () =>
+      api(`/api/nodes/${encodeURIComponent(nodeId)}/package-action`, {
+        method: 'POST',
+        body: JSON.stringify({ package: pkg, state }),
+      }),
+      btn
+    );
+    const ok = !!r.success;
+    const msg = ok
+      ? `Package '${pkg}' (${state}) applied on ${nodeId}`
+      : `Package install failed for '${pkg}': ${r.error_message || 'unknown error'}`;
+    toast(msg);
+    await loadInventory(true, { kind: ok ? 'ok' : 'err', msg });
+  } catch (e) {
+    setInvBanner('err', `Package install error ('${pkg}'): ${e.message}`);
+    toast(e.message);
+  }
+}
+
+async function removePackage(pkg, btn) {
+  const nodeId = $('inv-node-select').value;
+  const manager = $('pkg-manager-select')?.value || 'auto';
+  if (!nodeId || !pkg) return;
+  if (manager !== 'auto') {
+    return runPackageOp('remove', pkg, btn);
+  }
+  if (!confirm(`Remove package '${pkg}' from node '${nodeId}'?`)) return;
+  setInvBanner('info', `Removing package '${pkg}' from ${nodeId}...`);
+  try {
+    const r = await runWithProgress(`remove '${pkg}' on ${nodeId}`, () =>
+      api(`/api/nodes/${encodeURIComponent(nodeId)}/package-action`, {
+        method: 'POST',
+        body: JSON.stringify({ package: pkg, state: 'absent' }),
+      }),
+      btn
+    );
+    const ok = !!r.success;
+    const msg = ok
+      ? `Package '${pkg}' removed from ${nodeId}`
+      : `Package removal failed for '${pkg}': ${r.error_message || 'unknown error'}`;
+    toast(msg);
+    await loadInventory(true, { kind: ok ? 'ok' : 'err', msg });
+  } catch (e) {
+    setInvBanner('err', `Package removal error ('${pkg}'): ${e.message}`);
+    toast(e.message);
+  }
+}
+
+function openLogsModal(sourceType, target, workingDir) {
+  const nodeId = $('inv-node-select').value;
+  if (!nodeId) return;
+  logsModalCtx = { nodeId, sourceType, target, workingDir: workingDir || '' };
+  $('logs-modal-title').textContent = `Logs: ${sourceType} · ${target} (${nodeId})`;
+  $('logs-modal').classList.add('open');
+  fetchModalLogs();
+}
+
+function closeLogsModal() {
+  $('logs-modal').classList.remove('open');
+}
+
+async function fetchModalLogs(btn) {
+  const out = $('logs-modal-output');
+  const tail = parseInt($('logs-tail-select').value, 10) || 200;
+  const { nodeId, sourceType, target, workingDir } = logsModalCtx;
+  if (!nodeId || !target) return;
+  out.textContent = `Fetching last ${tail} lines for ${sourceType}:${target}...`;
+  try {
+    const params = new URLSearchParams({
+      source_type: sourceType,
+      target,
+      tail: String(tail),
+    });
+    if (workingDir) params.set('working_dir', workingDir);
+    const r = await runWithProgress(`fetch logs ${sourceType}:${target} on ${nodeId}`, () =>
+      api(`/api/nodes/${encodeURIComponent(nodeId)}/logs?${params.toString()}`),
+      btn
+    );
+    if (r.success) {
+      out.textContent = r.logs && r.logs.length ? r.logs : '(No log output)';
+    } else {
+      out.textContent = `Error fetching logs: ${r.error_message || 'unknown error'}\n\n${r.logs || ''}`;
+    }
+    out.scrollTop = out.scrollHeight;
+  } catch (e) {
+    out.textContent = `Failed to fetch logs: ${e.message}`;
+  }
+}
+
+async function copyModalLogs() {
+  const text = $('logs-modal-output')?.textContent || '';
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Logs copied to clipboard');
+  } catch (_) {
+    toast('Clipboard copy not available');
+  }
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeLogsModal();
+    closeBootstrapModal();
+    closeTeardownModal();
+    closeHelpModal();
+  }
+});
+
+function openHelpModal() {
+  $('help-modal')?.classList.add('open');
+}
+
+function closeHelpModal() {
+  $('help-modal')?.classList.remove('open');
+}
+
+async function copyHelpYaml() {
+  const text = $('help-yaml-example')?.textContent || '';
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Copied example YAML to clipboard');
+  } catch {
+    toast('Copy failed (clipboard permission denied)');
+  }
+}
+
+async function saveEtcHosts(btn) {
+  const nodeId = $('inv-node-select')?.value;
+  const editor = $('inv-hosts-editor');
+  if (!nodeId || !editor) return;
+  const content = editor.value;
+  if (!content.trim()) {
+    toast('/etc/hosts content cannot be empty.');
+    return;
+  }
+  setInvBanner('info', `Saving /etc/hosts on ${nodeId}...`);
+  try {
+    const r = await runWithProgress(`save /etc/hosts on ${nodeId}`, () =>
+      api(`/api/nodes/${encodeURIComponent(nodeId)}/hosts`, {
+        method: 'POST',
+        body: JSON.stringify({ content }),
+      }),
+      btn
+    );
+    const ok = !!r.success;
+    const msg = ok
+      ? `/etc/hosts updated on ${nodeId}`
+      : `Failed to update /etc/hosts on ${nodeId}: ${r.error_message || 'unknown error'}`;
+    toast(msg);
+    await loadInventory(true, { kind: ok ? 'ok' : 'err', msg });
+  } catch (e) {
+    setInvBanner('err', `Error saving /etc/hosts: ${e.message}`);
+    toast(e.message);
+  }
+}
+
+async function applyNtpConfig(btn) {
+  const nodeId = $('inv-node-select')?.value;
+  if (!nodeId) return;
+  const rawServers = ($('inv-ntp-servers')?.value || '').trim();
+  const ntp_servers = rawServers
+    ? rawServers.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean)
+    : [];
+  const tzVal = ($('inv-ntp-timezone')?.value || '').trim();
+  const timezone = tzVal.length ? tzVal : null;
+  const ntp_enabled = !!$('inv-ntp-enabled')?.checked;
+  setInvBanner('info', `Applying NTP / Time Sync configuration on ${nodeId}...`);
+  try {
+    const r = await runWithProgress(`configure NTP on ${nodeId}`, () =>
+      api(`/api/nodes/${encodeURIComponent(nodeId)}/ntp`, {
+        method: 'POST',
+        body: JSON.stringify({ ntp_servers, timezone, ntp_enabled }),
+      }),
+      btn
+    );
+    const ok = !!r.success;
+    const msg = ok
+      ? `Time & NTP configuration applied on ${nodeId}`
+      : `Failed to apply NTP configuration on ${nodeId}: ${r.error_message || 'unknown error'}`;
+    toast(msg);
+    await loadInventory(true, { kind: ok ? 'ok' : 'err', msg });
+  } catch (e) {
+    setInvBanner('err', `Error configuring NTP: ${e.message}`);
+    toast(e.message);
+  }
+}
+
+async function loadInventory(refresh, bannerAfter, btn, outputAfter) {
+  const nodeId = $('inv-node-select').value;
+  if (!nodeId) return;
+  const prevSvcFilter = $('inv-svc-filter')?.value || '';
+  const prevPkgFilter = $('inv-pkg-filter')?.value || '';
+  const prevPkgMgr = $('pkg-manager-select')?.value || 'auto';
+  const el = $('inventory-content');
+  el.innerHTML = '<div class="empty">Loading inventory...</div>';
+  try {
+    const fetchPair = async () => {
+      const [invData, nodeResp] = await Promise.all([
+        api(`/api/nodes/${encodeURIComponent(nodeId)}/inventory?refresh=${refresh}`),
+        api(`/api/nodes/${encodeURIComponent(nodeId)}`).catch(() => ({ node: null })),
+      ]);
+      return { invData, nodeInfo: nodeResp.node || cachedNodes.find((x) => x.node_id === nodeId) || {} };
+    };
+    const { invData: data, nodeInfo } = refresh
+      ? await runWithProgress(`live inventory refresh on ${nodeId}`, fetchPair, btn)
+      : await fetchPair();
+
+    const snap = data.snapshot || {};
+    currentInventory = { nodeId, data, snap, nodeInfo };
+    const os = snap.os || {};
+    const units = snap.systemd_units || [];
+    const containers = snap.docker_containers || [];
+    const composeProjects = snap.docker_compose_projects || [];
+    const ports = snap.listening_ports || [];
+    const pkgs = snap.packages || [];
+    const hostsContent = typeof snap.hosts_content === 'string' ? snap.hosts_content : '';
+    const timeSync = snap.time_sync && typeof snap.time_sync === 'object' ? snap.time_sync : null;
+    const ntpServersList = timeSync && Array.isArray(timeSync.ntp_servers) ? timeSync.ntp_servers : [];
+    const ntpEnabledVal = timeSync ? !!timeSync.ntp_enabled : true;
+    const ntpSyncBadge = timeSync
+      ? (timeSync.ntp_synchronized
+        ? '<span class="badge badge-green">Synchronized</span>'
+        : '<span class="badge badge-yellow">Not Synchronized</span>')
+      : '<span class="badge badge-yellow">Unknown</span>';
+    const ntpEnabledBadge = timeSync
+      ? (timeSync.ntp_enabled
+        ? '<span class="badge badge-green">NTP Enabled</span>'
+        : '<span class="badge badge-red">NTP Disabled</span>')
+      : '<span class="badge badge-yellow">Unknown</span>';
+
+    const cpuPct = Number(nodeInfo.cpu_usage_percent || 0);
+    const load1m = Number(nodeInfo.load_avg_1m || 0);
+    const memTotal = Number(nodeInfo.memory_total_bytes || os.memory_total_bytes || 0);
+    const memUsed = Number(nodeInfo.memory_used_bytes || 0);
+    const memPct = memTotal > 0 ? (memUsed / memTotal) * 100 : 0;
+    const diskTotal = Number(nodeInfo.disk_total_bytes || 0);
+    const diskUsed = Number(nodeInfo.disk_used_bytes || 0);
+    const diskPct = diskTotal > 0 ? (diskUsed / diskTotal) * 100 : 0;
+    const uptimeSecs = Number(nodeInfo.uptime_secs || os.uptime_secs || 0);
+    const detectedManagers = Array.isArray(nodeInfo.available_package_managers)
+      ? nodeInfo.available_package_managers
+      : [];
+
+    const mgrOptions = [
+      { value: 'auto', label: 'Auto' },
+      { value: 'apt', label: detectedManagers.includes('apt') ? 'apt (detected)' : 'apt' },
+      { value: 'dnf', label: detectedManagers.includes('dnf') ? 'dnf (detected)' : 'dnf' },
+      { value: 'pacman', label: detectedManagers.includes('pacman') ? 'pacman (detected)' : 'pacman' },
+    ];
+
+    const containersHtml = containers.length ? `
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Container</th><th>Image</th><th>State</th><th>Compose / Ports</th><th>Actions</th></tr></thead>
+          <tbody>
+            ${containers.map((c) => {
+              const cName = c.name || c.id;
+              const st = String(c.state || '').toLowerCase();
+              const bClass = st === 'running' ? 'badge-green' : (st === 'exited' || st === 'dead' ? 'badge-red' : 'badge-yellow');
+              return `
+                <tr>
+                  <td>
+                    <div class="mono">${esc(cName)}</div>
+                    <div class="mono" style="font-size:11px;color:var(--muted)">${esc((c.id || '').slice(0, 12))}</div>
+                  </td>
+                  <td class="mono">${esc(c.image || '-')}</td>
+                  <td><span class="badge ${bClass}">${esc(c.state || '-')}</span><div style="font-size:11px;color:var(--muted)">${esc(c.status || '')}</div></td>
+                  <td class="mono">${c.compose_project ? `<span class="tag">${esc(c.compose_project)}</span>` : ''}${(c.ports || []).map((pt) => `<span class="tag">${esc(pt)}</span>`).join('') || '-'}</td>
+                  <td>
+                    <div class="actions-cell">
+                      <button class="btn btn-sm" onclick="runContainerAction('docker', ${jsArg(cName)}, 'start', '', this)">Start</button>
+                      <button class="btn btn-sm btn-danger" onclick="runContainerAction('docker', ${jsArg(cName)}, 'stop', '', this)">Stop</button>
+                      <button class="btn btn-sm" onclick="runContainerAction('docker', ${jsArg(cName)}, 'restart', '', this)">Restart</button>
+                      <button class="btn btn-sm btn-primary" onclick="openLogsModal('docker', ${jsArg(cName)}, '')">Logs</button>
+                    </div>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    ` : '<div class="empty">No Docker containers reported.</div>';
+
+    const composeHtml = composeProjects.length ? `
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Project</th><th>Status</th><th>Working Dir</th><th>Services</th><th>Actions</th></tr></thead>
+          <tbody>
+            ${composeProjects.map((p) => {
+              const wdir = p.working_dir || '';
+              const st = String(p.status || '').toLowerCase();
+              const bClass = st.includes('running') ? 'badge-green' : (st.includes('exited') ? 'badge-red' : 'badge-yellow');
+              return `
+                <tr>
+                  <td class="mono">${esc(p.name)}</td>
+                  <td><span class="badge ${bClass}">${esc(p.status || '-')}</span></td>
+                  <td class="mono" style="color:var(--muted)">${esc(wdir || '-')}</td>
+                  <td>${(p.services || []).map((s) => `<span class="tag">${esc(s)}</span>`).join('') || '-'}</td>
+                  <td>
+                    <div class="actions-cell">
+                      <button class="btn btn-sm" onclick="runContainerAction('compose', ${jsArg(p.name)}, 'up', ${jsArg(wdir)}, this)">Up</button>
+                      <button class="btn btn-sm btn-warning" onclick="runContainerAction('compose', ${jsArg(p.name)}, 'stop', ${jsArg(wdir)}, this)">Stop</button>
+                      <button class="btn btn-sm" onclick="runContainerAction('compose', ${jsArg(p.name)}, 'restart', ${jsArg(wdir)}, this)">Restart</button>
+                      <button class="btn btn-sm btn-danger" onclick="runContainerAction('compose', ${jsArg(p.name)}, 'down', ${jsArg(wdir)}, this)">Down</button>
+                      <button class="btn btn-sm btn-primary" onclick="openLogsModal('compose', ${jsArg(p.name)}, ${jsArg(wdir)})">Logs</button>
+                    </div>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    ` : '<div class="empty">No Docker Compose projects reported.</div>';
+
+    el.innerHTML = `
+      <div id="inv-action-banner" class="inv-banner"></div>
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <h2 style="margin:0">${esc(nodeId)} · ${esc(os.distro || '')} ${esc(os.distro_version || '')}</h2>
+        <div class="row" style="gap:6px">
+          <span class="badge badge-blue">IP: ${esc(nodeInfo.address || '-')}</span>
+          <span class="badge badge-purple">Agent: ${esc(nodeInfo.agent_version || '-')}</span>
+          <span class="badge badge-green">Uptime: ${esc(fmtUptime(uptimeSecs))}</span>
+          ${detectedManagers.map((m) => `<span class="tag">${esc(m)}</span>`).join('')}
+          <span class="mono" style="color:var(--muted)">Collected: ${fmtTs(data.collected_at_unix)}</span>
+        </div>
+      </div>
+
+      <div class="metric-cards">
+        <div class="metric-card">
+          <div class="metric-label">CPU / Load 1m</div>
+          <div class="metric-val">${cpuPct.toFixed(1)}%</div>
+          <div class="res-bar"><div class="res-bar-fill ${pctColorClass(cpuPct)}" style="width:${Math.min(100, cpuPct).toFixed(1)}%"></div></div>
+          <div class="metric-sub">Load 1m: ${load1m.toFixed(2)} · CPUs: ${esc(os.cpu_count ?? '-')}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Memory</div>
+          <div class="metric-val">${memTotal > 0 ? `${memPct.toFixed(1)}%` : '-'}</div>
+          <div class="res-bar"><div class="res-bar-fill ${pctColorClass(memPct)}" style="width:${Math.min(100, memPct).toFixed(1)}%"></div></div>
+          <div class="metric-sub">${fmtBytes(memUsed)} / ${fmtBytes(memTotal)}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Disk /</div>
+          <div class="metric-val">${diskTotal > 0 ? `${diskPct.toFixed(1)}%` : '-'}</div>
+          <div class="res-bar"><div class="res-bar-fill ${pctColorClass(diskPct)}" style="width:${Math.min(100, diskPct).toFixed(1)}%"></div></div>
+          <div class="metric-sub">${fmtBytes(diskUsed)} / ${fmtBytes(diskTotal)}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">OS &amp; Counts</div>
+          <div class="metric-sub" style="margin-top:0;color:var(--text)">
+            Host: ${esc(os.hostname || '-')}<br>
+            Kernel: ${esc(os.kernel_version || '-')}<br>
+            Arch: ${esc(os.arch || nodeInfo.arch || '-')}<br>
+            Svc: ${units.length} · Ctrs: ${containers.length} · Pkgs: ${pkgs.length}
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <h3>Systemd Services (${units.length})</h3>
+          <input id="inv-svc-filter" placeholder="Filter services..." value="${esc(prevSvcFilter)}" oninput="renderInventoryServices()" style="min-width:220px" />
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Service</th><th>State</th><th>Enabled</th><th>PID</th><th>Actions</th></tr></thead>
+            <tbody id="inv-svc-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <h3>Docker Containers (${containers.length})</h3>
+        </div>
+        ${containersHtml}
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <h3>Docker Compose Projects (${composeProjects.length})</h3>
+        </div>
+        ${composeHtml}
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <h3>Packages (${pkgs.length})</h3>
+          <div class="row" style="gap:8px">
+            <select id="pkg-manager-select" title="Package Manager">
+              ${mgrOptions.map((o) => `<option value="${esc(o.value)}"${o.value === prevPkgMgr ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}
+            </select>
+            <button class="btn btn-sm" onclick="runPackageOp('update_cache', '', this)">Update Cache</button>
+            <button class="btn btn-sm btn-warning" onclick="runPackageOp('upgrade_all', '', this)">Upgrade All Packages</button>
+          </div>
+        </div>
+
+        <div class="pkg-toolbar">
+          <input id="pkg-repo-search" placeholder="Search repo packages..." style="flex:1;min-width:200px" onkeydown="if(event.key==='Enter')searchRepoPackages()" />
+          <button class="btn btn-sm btn-primary" onclick="searchRepoPackages(this)">Search Repo</button>
+          <span style="color:var(--border)">|</span>
+          <input id="pkg-install-name" placeholder="+ Install package..." style="min-width:160px" />
+          <select id="pkg-install-state">
+            <option value="present">Present</option>
+            <option value="latest">Latest</option>
+          </select>
+          <button class="btn btn-sm btn-primary" onclick="installPackage(this)">Install</button>
+        </div>
+
+        <div id="pkg-op-output-panel" class="pkg-output-panel">
+          <div class="row" style="justify-content:space-between">
+            <strong id="pkg-op-output-title" class="mono">Package Operation Output</strong>
+            <button class="btn btn-sm" onclick="closePkgOpOutput()">Close</button>
+          </div>
+          <pre id="pkg-op-output" class="pkg-output-pre"></pre>
+        </div>
+
+        <div id="pkg-repo-results-wrap" style="display:none;margin-bottom:14px">
+          <div class="row" style="justify-content:space-between;margin-bottom:6px">
+            <strong style="font-size:13px">Repository Search Results</strong>
+            <button class="btn btn-sm" onclick="$('pkg-repo-results-wrap').style.display='none'">Hide</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Version</th><th>Description</th><th>Manager</th><th>Action</th></tr></thead>
+              <tbody id="pkg-repo-results-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="section-header" style="margin-top:8px">
+          <span class="mono" style="color:var(--muted)">Installed Packages</span>
+          <input id="inv-pkg-filter" placeholder="Filter packages..." value="${esc(prevPkgFilter)}" oninput="renderInventoryPackages()" style="min-width:200px" />
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Package</th><th>Version</th><th>Manager</th><th>Arch</th><th>Actions</th></tr></thead>
+            <tbody id="inv-pkg-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <h3>/etc/hosts Editor</h3>
+          <button class="btn btn-sm btn-primary" onclick="saveEtcHosts(this)">Save /etc/hosts</button>
+        </div>
+        <textarea id="inv-hosts-editor" rows="8" placeholder="127.0.0.1 localhost" style="width:100%;font-family:var(--mono);font-size:12px;resize:vertical">${esc(hostsContent)}</textarea>
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <h3>Time &amp; NTP Sync</h3>
+          <div class="row" style="gap:6px">
+            ${ntpEnabledBadge}
+            ${ntpSyncBadge}
+          </div>
+        </div>
+        <div class="metric-cards" style="margin-bottom:12px">
+          <div class="metric-card">
+            <div class="metric-label">Timezone</div>
+            <div class="metric-val" style="font-size:14px">${esc(timeSync?.timezone || '-')}</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">NTP Service</div>
+            <div class="metric-val" style="font-size:14px">${esc(timeSync?.ntp_service || '-')}</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">Local Time</div>
+            <div class="metric-val" style="font-size:13px">${esc(timeSync?.local_time || '-')}</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">Current NTP Servers</div>
+            <div class="metric-sub" style="margin-top:0;color:var(--text)">${ntpServersList.length ? ntpServersList.map((s) => `<span class="tag">${esc(s)}</span>`).join(' ') : '-'}</div>
+          </div>
+        </div>
+        <div class="row" style="gap:10px;align-items:flex-end;flex-wrap:wrap">
+          <label style="display:flex;flex-direction:column;gap:4px;flex:2;min-width:220px;font-size:12px;color:var(--muted)">
+            NTP Servers (space or comma separated)
+            <input id="inv-ntp-servers" placeholder="0.pool.ntp.org 1.pool.ntp.org" value="${esc(ntpServersList.join(' '))}" />
+          </label>
+          <label style="display:flex;flex-direction:column;gap:4px;flex:1;min-width:180px;font-size:12px;color:var(--muted)">
+            Timezone
+            <input id="inv-ntp-timezone" placeholder="Europe/Warsaw" value="${esc(timeSync?.timezone || '')}" />
+          </label>
+          <label class="row" style="gap:6px;font-size:13px;padding:6px 4px;cursor:pointer">
+            <input id="inv-ntp-enabled" type="checkbox" ${ntpEnabledVal ? 'checked' : ''} />
+            NTP Enabled
+          </label>
+          <button class="btn btn-primary" onclick="applyNtpConfig(this)">Apply NTP Config</button>
+        </div>
+      </div>
+
+      <details><summary>Listening Ports (${ports.length})</summary><pre>${esc(JSON.stringify(ports, null, 2))}</pre></details>
+    `;
+
+    renderInventoryServices();
+    renderInventoryPackages();
+    if (bannerAfter) {
+      setInvBanner(bannerAfter.kind, bannerAfter.msg);
+    }
+    if (outputAfter) {
+      showPkgOpOutput(outputAfter.title, outputAfter.text, outputAfter.ok);
+    }
+  } catch (e) {
+    el.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+  }
+}
+
+let cachedManifests = [];
+let cachedPresets = [];
+let selectedManifestName = '';
+
+function setFwBanner(kind, msg) {
+  const el = $('fw-action-banner');
+  if (!el) return;
+  if (!msg) {
+    el.className = 'inv-banner';
+    el.textContent = '';
+    return;
+  }
+  el.className = `inv-banner ${kind}`;
+  el.textContent = msg;
+}
+
+function showFwOutput(title, text, ok) {
+  const panel = $('fw-output-panel');
+  const heading = $('fw-output-title');
+  const pre = $('fw-output-pre');
+  if (!panel || !heading || !pre) return;
+  heading.textContent = title;
+  heading.style.color = ok ? 'var(--green)' : 'var(--red)';
+  pre.textContent = text && text.length ? text : '(No output)';
+  panel.classList.add('open');
+}
+
+function renderFirewallState(r) {
+  const badge = $('fw-state-badge');
+  const backendBadge = $('fw-backend-badge');
+  const policyBadge = $('fw-policy-badge');
+  const countEl = $('fw-rules-count');
+  const tb = $('fw-rules-tbody');
+
+  const active = !!r.enabled;
+  if (badge) {
+    badge.className = `badge ${active ? 'badge-green' : 'badge-red'}`;
+    badge.textContent = active ? 'ACTIVE' : 'INACTIVE';
+  }
+  if (backendBadge) {
+    backendBadge.textContent = `Backend: ${r.backend || $('fw-backend-select')?.value || 'auto'}`;
+  }
+  if (policyBadge) {
+    policyBadge.textContent = `Default policy: ${r.default_policy || '-'}`;
+  }
+
+  const rules = Array.isArray(r.rules) ? r.rules : [];
+  if (countEl) countEl.textContent = String(rules.length);
+  if (tb) {
+    if (!rules.length) {
+      tb.innerHTML = '<tr><td colspan="7" class="empty">No firewall rules reported.</td></tr>';
+    } else {
+      tb.innerHTML = rules.map((rule) => {
+        const act = String(rule.action || '').toLowerCase();
+        const actClass = act.includes('allow') || act.includes('accept')
+          ? 'badge-green'
+          : (act.includes('deny') || act.includes('drop') || act.includes('reject') ? 'badge-red' : 'badge-blue');
+        const portProto = [rule.port || '-', rule.protocol ? `/${rule.protocol}` : ''].join('');
+        return `
+          <tr>
+            <td class="mono">${esc(rule.id || '-')}</td>
+            <td><span class="badge ${actClass}">${esc(rule.action || '-')}</span></td>
+            <td class="mono">${esc(portProto)}</td>
+            <td class="mono">${esc(rule.from_ip || 'any')}</td>
+            <td>${esc(rule.comment || '-')}</td>
+            <td class="mono" style="color:var(--muted);max-width:260px;word-break:break-word">${esc(rule.raw || '-')}</td>
+            <td>
+              <button class="btn btn-sm btn-danger" onclick="deleteFirewallRule(${jsArg(rule.id || '')}, this)" ${!rule.id ? 'disabled' : ''}>Delete</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+  }
+}
+
+async function loadFirewallStatus(btn) {
+  const nodeId = $('fw-node-select')?.value;
+  const backend = $('fw-backend-select')?.value || 'auto';
+  if (!nodeId) {
+    setFwBanner('info', 'Select a node to inspect firewall status.');
+    return;
+  }
+  try {
+    const r = await runWithProgress(`firewall status (${backend}) on ${nodeId}`, () =>
+      api(`/api/nodes/${encodeURIComponent(nodeId)}/firewall?backend=${encodeURIComponent(backend)}`),
+      btn
+    );
+    renderFirewallState(r);
+    if (r.success) {
+      setFwBanner('ok', `Loaded firewall status for ${nodeId} (${r.backend || backend})`);
+    } else {
+      setFwBanner('err', `Firewall status error: ${r.error_message || 'unknown error'}`);
+      if (r.output || r.error_message) {
+        showFwOutput(`status (${r.backend || backend})`, [r.output, r.error_message].filter(Boolean).join('\n'), false);
+      }
+    }
+  } catch (e) {
+    setFwBanner('err', `Firewall status failed: ${e.message}`);
+    toast(e.message);
+  }
+}
+
+async function runFirewallOp(operation, extra, btn) {
+  const nodeId = $('fw-node-select')?.value;
+  const backend = $('fw-backend-select')?.value || 'auto';
+  if (!nodeId) {
+    toast('Select a node first.');
+    return;
+  }
+  if (operation === 'disable' && !confirm(`Disable firewall on node '${nodeId}'?`)) {
+    return;
+  }
+  const payload = { operation, backend, ...(extra || {}) };
+  try {
+    const r = await runWithProgress(`firewall ${operation} (${backend}) on ${nodeId}`, () =>
+      api(`/api/nodes/${encodeURIComponent(nodeId)}/firewall`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+      btn
+    );
+    renderFirewallState(r);
+    const ok = !!r.success;
+    const msg = ok
+      ? `Firewall ${operation} succeeded on ${nodeId} (${r.backend || backend})`
+      : `Firewall ${operation} failed: ${r.error_message || 'unknown error'}`;
+    setFwBanner(ok ? 'ok' : 'err', msg);
+    toast(msg);
+    if (r.output || r.error_message) {
+      showFwOutput(`${operation} (${r.backend || backend})`, [r.output, r.error_message ? `ERROR: ${r.error_message}` : ''].filter(Boolean).join('\n'), ok);
+    }
+  } catch (e) {
+    setFwBanner('err', `Firewall ${operation} error: ${e.message}`);
+    toast(e.message);
+  }
+}
+
+async function addFirewallRule(btn) {
+  const port = ($('fw-rule-port')?.value || '').trim();
+  if (!port) {
+    toast('Enter a port or port range (e.g. 80, 443, 8000:8100).');
+    return;
+  }
+  const action = $('fw-rule-action')?.value || 'allow';
+  const protocol = $('fw-rule-protocol')?.value || 'tcp';
+  const from_ip = ($('fw-rule-from')?.value || '').trim() || 'any';
+  const comment = ($('fw-rule-comment')?.value || '').trim();
+  await runFirewallOp('add_rule', { action, port, protocol, from_ip, comment }, btn);
+}
+
+async function deleteFirewallRule(ruleId, btn) {
+  const nodeId = $('fw-node-select')?.value;
+  if (!ruleId) return;
+  if (!confirm(`Delete firewall rule #${ruleId} on '${nodeId}'?`)) return;
+  await runFirewallOp('delete_rule', { rule_id: String(ruleId) }, btn);
+}
+
+function renderConfigsAndPresets() {
+  const q = ($('config-search-input')?.value || '').trim().toLowerCase();
+
+  const filteredManifests = q
+    ? cachedManifests.filter((m) =>
+        String(m.name || '').toLowerCase().includes(q) ||
+        String(m.drift_policy || '').toLowerCase().includes(q) ||
+        String(m.manifest_yaml || '').toLowerCase().includes(q)
+      )
+    : cachedManifests;
+
+  $('manifests-tbody').innerHTML = filteredManifests.length ? filteredManifests.map((m) => `
+    <tr>
+      <td class="mono">${esc(m.name)}</td>
+      <td><span class="badge ${m.drift_policy === 'auto_reconcile' ? 'badge-purple' : 'badge-blue'}">${esc(m.drift_policy)}</span></td>
+      <td>${esc(m.check_interval_secs)}s</td>
+      <td>${m.enabled ? 'yes' : 'no'}</td>
+      <td>
+        <div class="actions-cell">
+          <button class="btn btn-sm btn-primary" onclick="editManifest(${jsArg(m.name)})">Edit</button>
+          <button class="btn btn-sm btn-danger" onclick="openTeardownModal(${jsArg(m.name)})">Teardown</button>
+          <button class="btn btn-sm btn-danger" onclick="deleteManifest(${jsArg(m.name)}, this)">Delete</button>
+        </div>
+      </td>
+    </tr>
+  `).join('') : '<tr><td colspan="5" class="empty">No matching saved configurations.</td></tr>';
+
+  const filteredPresets = q
+    ? cachedPresets.filter((p) =>
+        String(p.id || '').toLowerCase().includes(q) ||
+        String(p.name || '').toLowerCase().includes(q) ||
+        String(p.category || '').toLowerCase().includes(q) ||
+        String(p.description || '').toLowerCase().includes(q) ||
+        (p.tags || []).some((t) => String(t).toLowerCase().includes(q)) ||
+        String(p.manifest_yaml || '').toLowerCase().includes(q)
+      )
+    : cachedPresets;
+
+  const countLabel = $('presets-count-label');
+  if (countLabel) {
+    countLabel.textContent = `${filteredPresets.length} of ${cachedPresets.length} presets`;
+  }
+  const grid = $('presets-grid');
+  if (grid) {
+    grid.innerHTML = filteredPresets.length ? filteredPresets.map((p) => `
+      <div class="preset-card">
+        <div>
+          <div class="preset-card-head">
+            <strong>${esc(p.name)}</strong>
+            <span class="badge badge-blue">${esc(p.category)}</span>
+          </div>
+          <p class="preset-desc" style="margin-top:6px">${esc(p.description)}</p>
+          <div style="margin-top:8px">
+            ${(p.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
+          </div>
+        </div>
+        <div class="row" style="justify-content:space-between;margin-top:6px">
+          <span class="mono" style="color:var(--muted)">${esc(p.id)}</span>
+          <button class="btn btn-sm btn-primary" onclick="usePreset(${jsArg(p.id)})">Use Preset</button>
+        </div>
+      </div>
+    `).join('') : '<div class="empty">No built-in presets match your search.</div>';
+  }
+}
+
+function editManifest(name) {
+  const m = cachedManifests.find((x) => x.name === name);
+  if (!m) return;
+  selectedManifestName = m.name;
+  $('mm-yaml').value = m.manifest_yaml || '';
+  $('mm-policy').value = m.drift_policy || 'alert';
+  $('mm-interval').value = String(m.check_interval_secs || 300);
+  $('mm-enabled').value = m.enabled ? 'true' : 'false';
+  toast(`Loaded '${m.name}' into YAML editor`);
+  $('config-editor-card')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function usePreset(presetId) {
+  const p = cachedPresets.find((x) => x.id === presetId);
+  if (!p) return;
+  selectedManifestName = p.id;
+  $('mm-yaml').value = p.manifest_yaml || '';
+  $('mm-policy').value = 'alert';
+  $('mm-interval').value = '300';
+  $('mm-enabled').value = 'true';
+  toast(`Loaded preset '${p.name}' into YAML editor`);
+  $('config-editor-card')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function extractManifestNameFromYaml(yaml) {
+  const match = String(yaml || '').match(/^\s*name\s*:\s*["']?([^"'\r\n#]+)["']?/m);
+  return match ? match[1].trim() : '';
+}
+
+function formatConfigActionOutput(kind, resp) {
+  const results = Array.isArray(resp.results) ? resp.results : [];
+  if (!results.length) {
+    return JSON.stringify(resp, null, 2);
+  }
+  return results.map((r) => {
+    const header = `=== Node: ${r.node_id} | ${r.success ? 'SUCCESS' : 'FAILED'} ===`;
+    const report = kind === 'diff' ? r.diff_report : r.apply_report;
+    const lines = [header];
+    if (report && typeof report === 'object') {
+      if (report.status) lines.push(`Status: ${report.status}`);
+      if (typeof report.rolled_back === 'boolean') {
+        lines.push(`Rollback: ${report.rolled_back ? 'ROLLED BACK' : 'none'}`);
+      }
+      if (report.rollback_reason) lines.push(`Rollback Reason: ${report.rollback_reason}`);
+      lines.push(JSON.stringify(report, null, 2));
+    } else if (kind === 'diff' && r.diff_report_json) {
+      lines.push(r.diff_report_json);
+    } else if (kind === 'apply' && r.apply_report_json) {
+      lines.push(r.apply_report_json);
+    }
+    if (r.error_message) {
+      lines.push(`Error: ${r.error_message}`);
+    }
+    return lines.join('\n');
+  }).join('\n\n');
+}
+
+async function runConfigEditorAction(kind, btn) {
+  const yaml = $('mm-yaml').value;
+  if (!yaml.trim()) {
+    toast('Enter or load a manifest YAML first.');
+    return;
+  }
+  const node = $('mm-target-node-select')?.value || '';
+  const panel = $('mm-action-output-panel');
+  const titleEl = $('mm-action-output-title');
+  const outEl = $('mm-action-output');
+  if (panel) panel.classList.add('open');
+  if (titleEl) {
+    titleEl.textContent = `${kind.toUpperCase()}${node ? ` on ${node}` : ' (manifest targets)'}`;
+    titleEl.style.color = 'var(--accent)';
+  }
+  if (outEl) outEl.textContent = `Running ${kind}...`;
+  try {
+    const body = {
+      manifest_yaml: yaml,
+      target_node_ids: node ? [node] : [],
+      dry_run: false,
+    };
+    const r = await runWithProgress(`${kind} config${node ? ` on ${node}` : ''}`, () =>
+      api(`/api/${kind}`, { method: 'POST', body: JSON.stringify(body) }),
+      btn
+    );
+    const results = Array.isArray(r.results) ? r.results : [];
+    const allOk = results.length > 0 && results.every((x) => x.success);
+    if (titleEl) titleEl.style.color = allOk ? 'var(--green)' : 'var(--yellow)';
+    if (outEl) outEl.textContent = formatConfigActionOutput(kind, r);
+    toast(`${kind.toUpperCase()} completed (${results.length} target(s))`);
+  } catch (e) {
+    if (titleEl) titleEl.style.color = 'var(--red)';
+    if (outEl) outEl.textContent = `Error: ${e.message}`;
+    toast(e.message);
+  }
+}
+
+async function deleteCurrentManifest(btn) {
+  const name = extractManifestNameFromYaml($('mm-yaml').value) || selectedManifestName;
+  if (!name) {
+    toast('No configuration name found in editor to delete.');
+    return;
+  }
+  if (!confirm(`Delete saved configuration '${name}'?`)) return;
+  await deleteManifest(name, btn);
+}
+
+let teardownTargetManifestName = '';
+
+function openTeardownModal(name, defaultNodeId) {
+  if (!name) {
+    toast('No configuration selected for teardown.');
+    return;
+  }
+  teardownTargetManifestName = name;
+  const nameEl = $('td-manifest-name');
+  if (nameEl) nameEl.textContent = name;
+
+  const sel = $('td-node-select');
+  if (sel) {
+    const nodeOpts = cachedNodes
+      .map((n) => `<option value="${esc(n.node_id)}">${esc(n.node_id)} (${esc(n.status)})</option>`)
+      .join('');
+    sel.innerHTML = `<option value="">All matching online nodes</option>${nodeOpts}`;
+    if (defaultNodeId && cachedNodes.some((n) => n.node_id === defaultNodeId)) {
+      sel.value = defaultNodeId;
+    } else {
+      sel.value = '';
+    }
+  }
+
+  const removePkgs = $('td-remove-packages');
+  if (removePkgs) removePkgs.checked = false;
+  const deleteAfter = $('td-delete-after');
+  if (deleteAfter) deleteAfter.checked = true;
+
+  $('teardown-modal')?.classList.add('open');
+}
+
+function openTeardownForCurrentManifest() {
+  const name = extractManifestNameFromYaml($('mm-yaml').value) || selectedManifestName;
+  if (!name) {
+    toast('No saved configuration name found in editor to teardown.');
+    return;
+  }
+  const node = $('mm-target-node-select')?.value || '';
+  openTeardownModal(name, node);
+}
+
+function closeTeardownModal() {
+  $('teardown-modal')?.classList.remove('open');
+}
+
+async function submitTeardownManifest(btn) {
+  const name = teardownTargetManifestName;
+  if (!name) return;
+  const node = $('td-node-select')?.value || '';
+  const removePackages = !!$('td-remove-packages')?.checked;
+  const deleteAfter = !!$('td-delete-after')?.checked;
+
+  const panel = $('mm-action-output-panel');
+  const titleEl = $('mm-action-output-title');
+  const outEl = $('mm-action-output');
+  if (panel) panel.classList.add('open');
+  if (titleEl) {
+    titleEl.textContent = `TEARDOWN '${name}'${node ? ` on ${node}` : ' (matching online nodes)'}`;
+    titleEl.style.color = 'var(--yellow)';
+  }
+  if (outEl) outEl.textContent = `Running teardown for '${name}'...`;
+
+  try {
+    const r = await runWithProgress(`teardown '${name}'`, () =>
+      api(`/api/manifests/${encodeURIComponent(name)}/teardown`, {
+        method: 'POST',
+        body: JSON.stringify({
+          target_node_ids: node ? [node] : [],
+          remove_packages: removePackages,
+          delete_after: deleteAfter,
+        }),
+      }),
+      btn
+    );
+    closeTeardownModal();
+    const results = Array.isArray(r.results) ? r.results : [];
+    const allOk = results.every((x) => x.success);
+    if (titleEl) {
+      titleEl.textContent = `TEARDOWN '${name}' — ${results.length} node(s)${r.manifest_deleted ? ' · config deleted' : ''}`;
+      titleEl.style.color = allOk ? 'var(--green)' : 'var(--red)';
+    }
+    if (outEl) {
+      if (!results.length) {
+        outEl.textContent = `No online matching nodes targeted.${r.manifest_deleted ? "\nConfiguration removed from Control Plane." : ""}`;
+      } else {
+        outEl.textContent = formatConfigActionOutput('apply', r);
+      }
+    }
+    toast(`Teardown '${name}' completed (${results.length} node(s)${r.manifest_deleted ? ', deleted' : ''})`);
+    await loadDriftTab();
+  } catch (e) {
+    if (titleEl) titleEl.style.color = 'var(--red)';
+    if (outEl) outEl.textContent = `Error: ${e.message}`;
+    toast(e.message);
+  }
+}
+
+async function loadDriftTab() {
+  try {
+    const [mData, pData, dData] = await Promise.all([
+      api('/api/manifests'),
+      api('/api/presets').catch(() => ({ presets: [] })),
+      api('/api/drift?limit=50'),
+    ]);
+    cachedManifests = mData.manifests || [];
+    cachedPresets = pData.presets || [];
+    renderConfigsAndPresets();
+
+    const evs = dData.events || [];
+    $('drift-events-tbody').innerHTML = evs.length ? evs.map((ev) => `
+      <tr>
+        <td>${fmtTs(ev.timestamp_unix)}</td>
+        <td class="mono">${esc(ev.node_id)}</td>
+        <td class="mono">${esc(ev.manifest_name)}</td>
+        <td>${statusBadge(ev.status)}</td>
+        <td>${esc(ev.changes_count)}</td>
+        <td>${ev.auto_reconciled ? 'yes' : 'no'}</td>
+      </tr>
+    `).join('') : '<tr><td colspan="6" class="empty">No drift events recorded yet.</td></tr>';
+  } catch (e) { toast(e.message); }
+}
+
+async function saveManagedManifest(btn) {
+  try {
+    const r = await runWithProgress('save managed manifest', () =>
+      api('/api/manifests', {
+        method: 'POST',
+        body: JSON.stringify({
+          manifest_yaml: $('mm-yaml').value,
+          drift_policy: $('mm-policy').value,
+          check_interval_secs: parseInt($('mm-interval').value, 10) || 300,
+          enabled: $('mm-enabled').value === 'true',
+        }),
+      }),
+      btn
+    );
+    if (r.name) selectedManifestName = r.name;
+    toast(r.message || 'Saved');
+    loadDriftTab();
+  } catch (e) { toast(e.message); }
+}
+
+async function deleteManifest(name, btn) {
+  try {
+    await runWithProgress(`delete config '${name}'`, () =>
+      api(`/api/manifests/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+      btn
+    );
+    if (selectedManifestName === name) selectedManifestName = '';
+    toast(`Deleted manifest '${name}'`);
+    loadDriftTab();
+  } catch (e) { toast(e.message); }
+}
+
+async function triggerDriftCheck(btn) {
+  try {
+    const r = await runWithProgress('fleet drift check', () =>
+      api('/api/drift/check', { method: 'POST', body: JSON.stringify({}) }),
+      btn
+    );
+    toast(`Drift check complete (${(r.events || []).length} events)`);
+    loadDriftTab();
+  } catch (e) { toast(e.message); }
+}
+
+async function runDeploy(kind, btn) {
+  const out = $('deploy-output');
+  out.style.display = 'block';
+  out.textContent = `Running ${kind}...`;
+  try {
+    const node = $('deploy-node-select').value;
+    const body = {
+      manifest_yaml: $('deploy-yaml').value,
+      target_node_ids: node ? [node] : [],
+      dry_run: $('deploy-dry-run').value === 'true',
+    };
+    const r = await runWithProgress(`${kind} manifest${node ? ` on ${node}` : ''}`, () =>
+      api(`/api/${kind}`, { method: 'POST', body: JSON.stringify(body) }),
+      btn
+    );
+    out.textContent = JSON.stringify(r, null, 2);
+  } catch (e) {
+    out.textContent = `Error: ${e.message}`;
+  }
+}
+
+async function loadSecretsAndVars() {
+  try {
+    const [sData, vData] = await Promise.all([api('/api/secrets'), api('/api/vars/all')]);
+    const secs = sData.secrets || [];
+    $('secrets-tbody').innerHTML = secs.length ? secs.map((s) => `
+      <tr>
+        <td class="mono">${esc(s.name)}</td>
+        <td class="mono">${esc(s.node_id || '(global)')}</td>
+        <td>${fmtTs(s.updated_at_unix)}</td>
+        <td><button class="btn btn-sm btn-danger" onclick="deleteSecret(${jsArg(s.name)}, ${jsArg(s.node_id)})">Delete</button></td>
+      </tr>
+    `).join('') : '<tr><td colspan="4" class="empty">No secrets stored.</td></tr>';
+
+    const vars = vData.variables || [];
+    $('vars-tbody').innerHTML = vars.length ? vars.map((v) => `
+      <tr>
+        <td class="mono">${esc(v.node_id)}</td>
+        <td class="mono">${esc(v.key)}</td>
+        <td class="mono">${esc(v.value)}</td>
+        <td><button class="btn btn-sm btn-danger" onclick="deleteVariable(${jsArg(v.node_id)}, ${jsArg(v.key)})">Delete</button></td>
+      </tr>
+    `).join('') : '<tr><td colspan="4" class="empty">No node variables stored.</td></tr>';
+  } catch (e) { toast(e.message); }
+}
+
+async function saveSecret(btn) {
+  try {
+    const r = await runWithProgress('save secret', () =>
+      api('/api/secrets', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: $('sec-name').value.trim(),
+          node_id: $('sec-node').value.trim(),
+          value: $('sec-value').value,
+        }),
+      }),
+      btn
+    );
+    $('sec-value').value = '';
+    toast(r.message || 'Secret saved');
+    loadSecretsAndVars();
+  } catch (e) { toast(e.message); }
+}
+
+async function deleteSecret(name, nodeId) {
+  try {
+    await api('/api/secrets', { method: 'DELETE', body: JSON.stringify({ name, node_id: nodeId }) });
+    toast(`Deleted secret '${name}'`);
+    loadSecretsAndVars();
+  } catch (e) { toast(e.message); }
+}
+
+async function saveVariable(btn) {
+  try {
+    const r = await runWithProgress('save node variable', () =>
+      api('/api/vars', {
+        method: 'POST',
+        body: JSON.stringify({
+          node_id: $('var-node').value.trim(),
+          key: $('var-key').value.trim(),
+          value: $('var-value').value,
+        }),
+      }),
+      btn
+    );
+    toast(r.message || 'Variable saved');
+    loadSecretsAndVars();
+  } catch (e) { toast(e.message); }
+}
+
+async function deleteVariable(nodeId, key) {
+  try {
+    await api('/api/vars', { method: 'DELETE', body: JSON.stringify({ node_id: nodeId, key }) });
+    toast(`Deleted variable '${key}'`);
+    loadSecretsAndVars();
+  } catch (e) { toast(e.message); }
+}
+
+function formatAuditDetails(raw) {
+  const str = String(raw || '{}');
+  let pretty = str;
+  try {
+    pretty = JSON.stringify(JSON.parse(str), null, 2);
+  } catch (_) {}
+  const preview = str.length > 72 ? `${str.slice(0, 72)}...` : str;
+  return `<details class="audit-details"><summary>${esc(preview)}</summary><pre>${esc(pretty)}</pre></details>`;
+}
+
+function resetAuditFilters() {
+  $('audit-node-filter').value = '';
+  $('audit-action-filter').value = '';
+  $('audit-status-filter').value = '';
+  $('audit-search-filter').value = '';
+  $('audit-limit').value = '100';
+  loadAudit();
+}
+
+async function loadAudit() {
+  try {
+    const params = new URLSearchParams();
+    const node = $('audit-node-filter').value.trim();
+    const action = $('audit-action-filter').value.trim();
+    const status = $('audit-status-filter').value.trim();
+    const search = $('audit-search-filter').value.trim();
+    const limit = parseInt($('audit-limit').value, 10) || 100;
+    params.set('limit', String(limit));
+    if (node) params.set('node_id', node);
+    if (action) params.set('action', action);
+    if (status) params.set('status', status);
+    if (search) params.set('search', search);
+    const data = await api(`/api/audit?${params.toString()}`);
+    const entries = data.entries || [];
+    $('audit-tbody').innerHTML = entries.length ? entries.map((e) => `
+      <tr>
+        <td class="mono">${fmtTs(e.timestamp_unix)}</td>
+        <td class="mono">${esc(e.actor)}</td>
+        <td class="mono">${esc(e.action)}</td>
+        <td class="mono">${esc(e.target || '-')}</td>
+        <td>${statusBadge(e.success ? 'success' : 'failed')}</td>
+        <td>${formatAuditDetails(e.details)}</td>
+      </tr>
+    `).join('') : '<tr><td colspan="6" class="empty">No audit entries matching filters.</td></tr>';
+  } catch (e) { toast(e.message); }
+}
+
+async function initAuthAndDashboard() {
+  loadHealth();
+  try {
+    const res = await fetch('/api/auth/status', { credentials: 'same-origin' });
+    const st = await res.json().catch(() => ({ authenticated: false }));
+    if (st.authenticated) {
+      closeLoginModal();
+      loadNodes();
+    } else {
+      openLoginModal();
+    }
+  } catch (_) {
+    openLoginModal();
+  }
+}
+
+initAuthAndDashboard();
+setInterval(loadHealth, 15000);
+</script>
+</body>
+</html>

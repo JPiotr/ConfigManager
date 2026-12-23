@@ -1,0 +1,44 @@
+name: stack-nginx
+targets:
+  tags:
+    - role:web
+    - env:prod
+
+variables:
+  listen_port: 80
+  upstream_port: 8080
+  server_name: app.example.internal
+  metrics_port: 9113
+
+packages:
+  - name: nginx
+    state: present
+  - name: curl
+    state: present
+
+files:
+  - path: /etc/nginx/sites-available/app.conf
+    template: templates/nginx-app.conf.j2
+    owner: root:root
+    mode: "0644"
+    validate_cmd: "nginx -t"
+    notify_service: nginx
+
+services:
+  - name: nginx
+    enabled: true
+    state: running
+
+docker_compose:
+  - project: nginx-metrics
+    path: /opt/stacks/nginx-metrics/docker-compose.yml
+    state: up
+    content: |
+      services:
+        nginx-exporter:
+          image: nginx/nginx-prometheus-exporter:1.3.0
+          restart: unless-stopped
+          ports:
+            - "127.0.0.1:9113:9113"
+          command:
+            - "-nginx.scrape-uri=http://127.0.0.1:80/stub_status"

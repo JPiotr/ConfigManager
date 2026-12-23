@@ -1,0 +1,45 @@
+# syntax=docker/dockerfile:1
+#
+# Cross-compiles static musl binaries of `cm-agent` for Linux x86_64 and aarch64.
+#
+# Usage (exports directly to ./docker/agent-bins):
+#   docker build -f docker/Dockerfile.agent-build --output type=local,dest=./docker/agent-bins .
+
+FROM rust:bookworm AS builder
+
+WORKDIR /src
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    musl-tools \
+    gcc-aarch64-linux-gnu \
+    libc6-dev-arm64-cross \
+    pkg-config \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+
+COPY Cargo.toml Cargo.lock ./
+COPY proto ./proto
+COPY crates ./crates
+
+# Build static x86_64 musl binary (no dynamic PT_INTERP / ld-musl)
+ENV CC_x86_64_unknown_linux_musl=musl-gcc \
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc \
+    RUSTFLAGS="-C target-feature=+crt-static -C relocation-model=static -C link-arg=-static"
+RUN cargo build --release --locked --target x86_64-unknown-linux-musl -p cm-agent
+
+# Build static aarch64 musl binary (no dynamic PT_INTERP / ld-musl)
+ENV CC_aarch64_unknown_linux_musl=aarch64-linux-gnu-gcc \
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-linux-gnu-gcc \
+    RUSTFLAGS="-C target-feature=+crt-static -C relocation-model=static -C link-arg=-static"
+RUN cargo build --release --locked --target aarch64-unknown-linux-musl -p cm-agent
+
+RUN mkdir -p /out \
+    && cp target/x86_64-unknown-linux-musl/release/cm-agent /out/cm-agent-linux-x86_64 \
+    && cp target/aarch64-unknown-linux-musl/release/cm-agent /out/cm-agent-linux-aarch64 \
+    && chmod 0755 /out/cm-agent-linux-x86_64 /out/cm-agent-linux-aarch64 \
+    && ! readelf -l /out/cm-agent-linux-x86_64 | grep -q INTERP \
+    && ! readelf -l /out/cm-agent-linux-aarch64 | grep -q INTERP
+
+FROM scratch AS export
+COPY --from=builder /out/cm-agent-linux-x86_64 /out/cm-agent-linux-x86_64
+COPY --from=builder /out/cm-agent-linux-aarch64 /out/cm-agent-linux-aarch64

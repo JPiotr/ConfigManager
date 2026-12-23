@@ -1,0 +1,52 @@
+[package]
+name = "cm-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "cm_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cm-server"
+path = "src/main.rs"
+
+[dependencies]
+cm-proto = { workspace = true }
+cm-core = { workspace = true }
+cm-pki = { workspace = true }
+
+tokio = { workspace = true }
+tonic = { workspace = true }
+prost = { workspace = true }
+tokio-stream = { workspace = true }
+futures = { workspace = true }
+
+rustls = { workspace = true }
+tokio-rustls = { workspace = true }
+
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+clap = { workspace = true }
+
+sqlx = { workspace = true }
+russh = { workspace = true }
+russh-sftp = { workspace = true }
+axum = { workspace = true }
+
+[dev-dependencies]
+cm-agent = { path = "../cm-agent" }
+hyper-util = { version = "0.1", features = ["tokio"] }
+tempfile = { workspace = true }
+tower = { version = "0.5", features = ["util"] }

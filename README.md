@@ -224,3 +224,9 @@ cargo test --workspace
 # without local TLS-intercepting proxies or antivirus software)
 cargo test -p cm-server --test e2e -- --ignored
 ```
+
+---
+
+## Development Notes
+
+System architecture, requirements, security model, and live Linux/WSL verification were authored and directed by the maintainer, with AI coding assistants used to accelerate Rust/UI implementation, test authoring, and documentation drafting. All generated code was reviewed, tested (`cargo test --workspace`, `cargo clippy -- -D warnings`), and verified on target environments before release.
